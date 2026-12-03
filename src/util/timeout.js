@@ -1,241 +1,310 @@
 import { getEnv, getEnvDashboardURL, fetchEnvData } from ".";
 
-var Timeout = function (options) {
-  options = options || {};
-  var timeoutIntervalId = 0;
-  var waitForDOMIntervalId = 0;
-  var timeoutGUID = 0;
-  var defaultTimetime = 1800;
-  var sessionLifetime = 1800; //in seconds, default to 30 minutes, modifiable based on access token exp when applicable
-  var logoutLocation = "/"; //default logout location, modifiable by config
-  var tokenInfo = {};
-  var dashboardURL = getEnvDashboardURL();
+/* ------------------------------------------------------------------ *
+ * Constants
+ * ------------------------------------------------------------------ */
+const DEFAULT_SESSION_LIFETIME_SEC = 1800; // used only when the token has no exp claim
+const WARNING_THRESHOLD_SEC = 60; // warn + send back to patient search when this close to expiry
+const CHECK_INTERVAL_MS = 15000;
+const DOM_POLL_INTERVAL_MS = 50;
+const CLEAR_SESSION_REDIRECT_DELAY_MS = 3000;
+const STORAGE_KEY_PREFIX = "timeOnLoad_";
 
-  /*
-   * check if the system type is production
-   */
-  function isProduction() {
-    return dashboardURL && String(getEnv("REACT_APP_SYSTEM_TYPE")).toLowerCase() !== "development";
-  }
+/**
+ * Session timeout tracker.
+ *
+ * Expiry is tracked as an absolute timestamp:
+ *  - token has `exp`  -> expires at exp (shared by every tab automatically)
+ *  - no `exp`         -> expires DEFAULT_SESSION_LIFETIME_SEC after the first load
+ *                        of this session (start time shared via localStorage)
+ *
+ * @param {Object}   [options]
+ * @param {Function} [options.onAboutToExpire] called once when < WARNING_THRESHOLD_SEC remain
+ * @returns {{ stop: Function }} call stop() to tear down timers (e.g. on unmount)
+ */
+const Timeout = function (options = {}) {
+  const dashboardURL = getEnvDashboardURL();
 
-  /*
-   * print debug statement only in development instance
-   */
-  function printDebugStatement(message) {
-    if (isProduction()) return;
-    console.log(message);
-  }
-
-  /*
-   * set logout location
-   */
-  function setLogoutLocation() {
-    if (!dashboardURL) {
-      printDebugStatement("No environment variable available. logout location " + logoutLocation);
-      return;
-    }
-    var loc = dashboardURL + "/logout?timeout=true";
-    logoutLocation = loc;
-    printDebugStatement("Logout location " + logoutLocation);
-    return loc; //this should log to the server
-  }
-
-  /*
-   * decode Jwt token
-   */
-  function parseJwt(token) {
-    var base64Url = token.split(".")[1];
-    var base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
-    var jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split("")
-        .map(function (c) {
-          return "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2);
-        })
-        .join(""),
-    );
-    return JSON.parse(jsonPayload);
-  }
-
-  /*
-   * get access token information stored in sessionStorage
-   */
-  function getSessionTokenInfo() {
-    var keys = Object.keys(sessionStorage);
-    keys.forEach(function (key) {
-      var obj;
-      try {
-        obj = JSON.parse(sessionStorage.getItem(key));
-      } catch (e) {
-        console.log(e);
-        obj = null;
-      }
-      if (obj && obj["tokenResponse"] && obj["tokenResponse"]["access_token"]) {
-        tokenInfo = parseJwt(obj["tokenResponse"]["access_token"]);
-      }
-    });
-    printDebugStatement("token info? " + (tokenInfo ? JSON.stringify(tokenInfo) : "no token"));
-  }
-
-  /*
-   * set maximum session time based on token exp value, if available
-   */
-  function setSessionMaxTime() {
-    if (!tokenInfo && !tokenInfo.exp) {
-      sessionLifetime = defaultTimetime;
-      printDebugStatement("No token info available");
-      return;
-    }
-    //JWT token exp is number of seconds (not milliseconds) since Epoch
-    var expiredDateTime = new Date(tokenInfo.exp * 1000); //javascript requires miliseconds since Epoch so need to multiple exp times 1000
-    var totalTime = expiredDateTime.getTime() - Date.now();
-    if (totalTime <= 0) {
-      printDebugStatement("Token expired");
-      return;
-    }
-    sessionLifetime = totalTime / 1000; //in seconds
-
-    //  sessionLifetime = 90; //debugging, change this to test
-    printDebugStatement("Session lifetime " + sessionLifetime);
-  }
-
-  /*
-   * set unique id for each timeout tracking interval
-   */
-  function initTimeoutIdentifier() {
-    var jti = tokenInfo && tokenInfo.jti ? tokenInfo.jti : null;
-    var tokenKey = tokenInfo && tokenInfo.client_id ? tokenInfo.client_id + (tokenInfo.iat ? tokenInfo.iat : "") : null;
-    var tokenId = jti ? jti : tokenKey;
-    //set unique timeout countdown tracking interval id
-    timeoutGUID = tokenId ? tokenId : _createUUID();
-    printDebugStatement("identifier ? " + timeoutGUID);
-  }
-
-  /*
-   * unique timeout interval identifier
-   */
-  function getTimeoutIdentifier() {
-    return "timeOnLoad_" + timeoutGUID;
-  }
-  /*
-   * set initial app access time when app loads
-   */
-  function setTimeOnLoad() {
-    window.localStorage.setItem(getTimeoutIdentifier(), Date.now());
-  }
-  /*
-   * return the initial app access time
-   */
-  function getLastActiveTime() {
-    let storedActiveTime = window.localStorage.getItem(getTimeoutIdentifier());
-    return storedActiveTime ? storedActiveTime : Date.now();
-  }
-
-  function isAboutToExpire() {
-    let timeElapsed = (Date.now() - getLastActiveTime()) / 1000;
-    return sessionLifetime - timeElapsed < 60;
-  }
-
-  function isExpired() {
-    let timeElapsed = (Date.now() - getLastActiveTime()) / 1000;
-    return timeElapsed >= sessionLifetime;
-  }
-  /*
-   * check how much time has elapsed, if exceeds session lifetime, redirect to specified logout location
-   */
-  function checkTimeout() {
-    if (isExpired()) {
-      //session has expired
-      //logout user?
-      window.redirectToLogout();
-      return;
-    }
-    let timeElapsed = (Date.now() - getLastActiveTime()) / 1000;
-    if (isAboutToExpire()) {
-      //if session is about to expire, pop up modal to inform user as such and then redirect back to patient search
-      if (options.onAboutToExpire && typeof options.onAboutToExpire === "function") {
-        options.onAboutToExpire();
-      }
-      //back to patient search
-      if (dashboardURL) {
-        setTimeout(function () {
-          window.location = dashboardURL + "/clear_session";
-        }, 3000);
-      }
-      printDebugStatement("Session about to expire. Time elapsed since first visiting " + timeElapsed);
-      return;
-    }
-  }
-
-  window.redirectToLogout = function redirectToLogout() {
-    window.location = logoutLocation;
+  const state = {
+    tokenInfo: null,
+    sessionId: "",
+    expiresAt: 0, // ms since epoch
+    logoutLocation: "/",
+    checkIntervalId: 0,
+    domPollIntervalId: 0,
+    warned: false,
+    stopped: false,
   };
 
-  function isDOMReady() {
-    //DOM root element, it could be an error element indicating null state
-    var targetNode = document.querySelector("#root");
-    if (!targetNode) return false;
-    clearInterval(waitForDOMIntervalId);
-    return true;
+  /* ------------------------------------------------------------------ *
+   * Debug helpers
+   * ------------------------------------------------------------------ */
+  function isProduction() {
+    return !!dashboardURL && String(getEnv("REACT_APP_SYSTEM_TYPE")).toLowerCase() !== "development";
+  }
+
+  function debug(...args) {
+    if (isProduction()) return;
+    console.log("[Timeout]", ...args);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Token
+   * ------------------------------------------------------------------ */
+  function decodeJwtPayload(token) {
+    try {
+      const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      const json = decodeURIComponent(
+        atob(base64)
+          .split("")
+          .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+          .join(""),
+      );
+      return JSON.parse(json);
+    } catch (e) {
+      debug("Unable to decode access token", e);
+      return null;
+    }
   }
 
   /*
-   * initialized timeout interval countdown timer
+   * Find the access token stored in sessionStorage and return its decoded payload.
+   * As before, the last valid token found wins.
    */
-  function startTimeoutTimer() {
-    clearTimeout(timeoutIntervalId);
-    printDebugStatement("timeout counting starts ");
-    //get the lifetime of a session
-    setSessionMaxTime();
-    //record timestamp that the site is first accessed
-    setTimeOnLoad();
-    //check whether session has expired every 15 seconds
-    timeoutIntervalId = setInterval(checkTimeout, 15000);
+  function readTokenInfo() {
+    let info = null;
+    Object.keys(sessionStorage).forEach((key) => {
+      let item;
+      try {
+        item = JSON.parse(sessionStorage.getItem(key));
+      } catch (e) {
+        console.log("Unable to parse sessionStorage item", key, e);
+        return; // not JSON, not ours
+      }
+      const accessToken = item?.tokenResponse?.access_token;
+      if (!accessToken) return;
+      const payload = decodeJwtPayload(accessToken);
+      if (payload) info = payload;
+    });
+    debug("token info", info ? JSON.stringify(info) : "no token");
+    return info;
   }
 
-  function _createUUID() {
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
-      var r = (Math.random() * 16) | 0,
-        v = c === "x" ? r : (r & 0x3) | 0x8;
+  function hasToken(info) {
+    return !!info && Object.keys(info).length > 0;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Session identity / storage
+   * ------------------------------------------------------------------ */
+  function createUUID() {
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === "x" ? r : (r & 0x3) | 0x8;
       return v.toString(16);
     });
   }
-  function hasNoToken() {
-    return !tokenInfo || !Object.keys(tokenInfo).length;
+
+  function resolveSessionId(info) {
+    if (info.jti) return info.jti;
+    if (info.client_id) return info.client_id + (info.iat || "");
+    return createUUID();
   }
-  function handleNoToken() {
-    getSessionTokenInfo();
-    if (hasNoToken()) {
-      //back to dashboard
-      if (dashboardURL) {
-        window.location = dashboardURL + "/home";
-      }
-      clearInterval(waitForDOMIntervalId);
+
+  function storageKey() {
+    return STORAGE_KEY_PREFIX + state.sessionId;
+  }
+
+  function readStoredStart() {
+    try {
+      return Number(window.localStorage.getItem(storageKey())) || 0;
+    } catch (e) {
+      console.log("Unable to read from localStorage", e);
+      return 0;
     }
   }
-  function init() {
-    const dashboardLocation = getEnvDashboardURL();
-    if (!dashboardLocation) return;
-    waitForDOMIntervalId = setInterval(function () {
-      if (isDOMReady()) {
-        fetchEnvData().then(() => {
-           //set logout location
-          setLogoutLocation();
-          //get expiration date/time to determine how long a session is?
-          getSessionTokenInfo();
-          //on page load, check if token is not present?
-          if (hasNoToken()) {
-            handleNoToken();
-            return;
-          }
-          //assign id to the specific countdown timer id for this session
-          initTimeoutIdentifier();
-          //start count down
-          startTimeoutTimer();
-        });
-      }
-    }, 50);
+
+  function writeStoredStart(value) {
+    try {
+      window.localStorage.setItem(storageKey(), String(value));
+    } catch (e) {
+      console.log("Unable to write to localStorage", e);
+    }
   }
+
+  function removeStoredStart() {
+    try {
+      window.localStorage.removeItem(storageKey());
+    } catch (e) {
+      console.log("Unable to remove from localStorage", e);
+    }
+  }
+
+  /*
+   * Remove start-time entries left behind by sessions that have long since expired
+   * (including entries written by the previous version of this file).
+   */
+  function cleanupStaleEntries() {
+    try {
+      const cutoff = Date.now() - DEFAULT_SESSION_LIFETIME_SEC * 1000;
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith(STORAGE_KEY_PREFIX) && key !== storageKey())
+        .forEach((key) => {
+          const start = Number(window.localStorage.getItem(key));
+          if (!start || start < cutoff) window.localStorage.removeItem(key);
+        });
+    } catch (e) {
+      console.log("Unable to cleanup stale entries", e);
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Expiry
+   * ------------------------------------------------------------------ */
+  function computeExpiresAt(info) {
+    // JWT exp is seconds since epoch; JS wants milliseconds
+    if (info && info.exp) return info.exp * 1000;
+
+    // No exp claim: default lifetime measured from the first load of this session.
+    // Only write the start time if it isn't already there, so reloads/new tabs don't extend it.
+    let start = readStoredStart();
+    if (!start) {
+      start = Date.now();
+      writeStoredStart(start);
+    }
+    return start + DEFAULT_SESSION_LIFETIME_SEC * 1000;
+  }
+
+  function secondsRemaining() {
+    return (state.expiresAt - Date.now()) / 1000;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Navigation
+   * ------------------------------------------------------------------ */
+  function buildLogoutLocation() {
+    return dashboardURL ? dashboardURL + "/logout?timeout=true" : "/";
+  }
+
+  function redirectToLogout() {
+    stop();
+    removeStoredStart();
+    debug("Redirecting to logout", state.logoutLocation);
+    window.location = state.logoutLocation;
+  }
+
+  function redirectToClearSession() {
+    if (!dashboardURL) return;
+    setTimeout(() => {
+      window.location = dashboardURL + "/clear_session";
+    }, CLEAR_SESSION_REDIRECT_DELAY_MS);
+  }
+
+  function redirectToHome() {
+    if (!dashboardURL) return;
+    window.location = dashboardURL + "/home";
+  }
+
+  // kept global for existing callers
+  window.redirectToLogout = redirectToLogout;
+
+  /* ------------------------------------------------------------------ *
+   * Timer
+   * ------------------------------------------------------------------ */
+  function checkTimeout() {
+    if (state.stopped) return;
+    const remaining = secondsRemaining();
+
+    if (remaining <= 0) {
+      debug("Session expired");
+      redirectToLogout();
+      return;
+    }
+
+    if (remaining < WARNING_THRESHOLD_SEC && !state.warned) {
+      // fire once only: inform the user, then send them back to patient search
+      state.warned = true;
+      debug("Session about to expire, seconds remaining:", Math.round(remaining));
+      if (typeof options.onAboutToExpire === "function") {
+        options.onAboutToExpire();
+      }
+      redirectToClearSession();
+    }
+  }
+
+  function startTimer() {
+    clearInterval(state.checkIntervalId);
+    state.expiresAt = computeExpiresAt(state.tokenInfo);
+    debug(
+      "Session expires at",
+      new Date(state.expiresAt).toISOString(),
+      "seconds remaining:",
+      Math.round(secondsRemaining()),
+    );
+
+    // check right away so an already-expired token logs out immediately
+    checkTimeout();
+    if (state.stopped) return;
+    state.checkIntervalId = setInterval(checkTimeout, CHECK_INTERVAL_MS);
+  }
+
+  function stop() {
+    state.stopped = true;
+    clearInterval(state.domPollIntervalId);
+    clearInterval(state.checkIntervalId);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Lifecycle
+   * ------------------------------------------------------------------ */
+  function setup() {
+    if (state.stopped) return;
+    state.logoutLocation = buildLogoutLocation();
+    state.tokenInfo = readTokenInfo();
+
+    if (!hasToken(state.tokenInfo)) {
+      debug("No access token found");
+      stop();
+      redirectToHome();
+      return;
+    }
+
+    state.sessionId = resolveSessionId(state.tokenInfo);
+    debug("Session id", state.sessionId);
+    cleanupStaleEntries();
+    startTimer();
+  }
+
+  function isDOMReady() {
+    // DOM root element; it could be an error element indicating null state
+    return !!document.querySelector("#root");
+  }
+
+  function init() {
+    if (!dashboardURL) return;
+
+    state.domPollIntervalId = setInterval(() => {
+      if (!isDOMReady()) return;
+      clearInterval(state.domPollIntervalId);
+
+      Promise.resolve()
+        .then(fetchEnvData)
+        .catch((err) => {
+          // env data is not required to enforce the timeout, so keep going
+          console.error("[Timeout] fetchEnvData failed; starting timeout with current settings", err);
+        })
+        .then(setup)
+        .catch((err) => {
+          // fail closed: if the timeout can't be set up, don't leave the session open indefinitely
+          console.error("[Timeout] setup failed; logging out", err);
+          redirectToLogout();
+        });
+    }, DOM_POLL_INTERVAL_MS);
+  }
+
   init();
+
+  return { stop };
 };
+
 export default Timeout;
