@@ -220,7 +220,7 @@ export default function Dashboard() {
   }, [isReady, client, patient]);
 
   return (
-    <Box className="app">
+    <Box className={`app ${!isReady ? "app-loading" : ""}`}>
       <FloatingNavButton />
       {isReady && <RefreshButton onClick={() => refresh(true)} />}
       <Stack className="summaries" sx={MAIN_STACK_STYLE}>

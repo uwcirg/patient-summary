@@ -285,21 +285,40 @@ export function formatValueQuantity({ value, unit }, fallbackText) {
   return !isNil(fallbackText) ? String(fallbackText) : null;
 }
 
+
+
+const qty = (q) => (q?.value == null ? "" : `${q.value}${q.unit ?? q.code ? " " + (q.unit ?? q.code) : ""}`);
+
 export function getValueText(O) {
   if (!O) return null;
-  if (!isNil(O.code)) return conceptText(O.code);
-  if (!isNil(O.valueCodeableConcept)) return conceptCode(O.valueCodeableConcept);
+  if (!isNil(O.valueCodeableConcept)) return conceptText(O.valueCodeableConcept);
   if (!isNil(O.valueString)) return String(O.valueString);
-  if (!isNil(O.valueDecimal)) return String(O.valueDecimal);
   if (!isNil(O.valueInteger)) return String(O.valueInteger);
-  if (!isNil(O.valueDate)) return String(O.valueDate);
+  if (!isNil(O.valueDecimal)) return String(O.valueDecimal); // not in R4 Observation; kept for older data
+  if (!isNil(O.valueBoolean)) return O.valueBoolean ? "Yes" : "No";
   if (!isNil(O.valueDateTime)) return String(O.valueDateTime);
-  if (!isNil(O.valueBoolean)) return String(O.valueBoolean);
-  if (O.value && typeof O.value !== "object") {
-    return String(O.value);
+  if (!isNil(O.valueDate)) return String(O.valueDate);
+  if (!isNil(O.valueTime)) return String(O.valueTime);
+  if (!isNil(O.valueRange)) {
+    const { low, high } = O.valueRange;
+    if (low?.value != null && high?.value != null) return `${low.value}–${qty(high)}`;
+    if (low?.value != null) return `≥ ${qty(low)}`;
+    if (high?.value != null) return `≤ ${qty(high)}`;
   }
+  if (!isNil(O.valueRatio)) {
+    const { numerator: n, denominator: d } = O.valueRatio;
+    if (n?.value != null) return d?.value != null ? `${qty(n)} / ${qty(d)}` : qty(n);
+  }
+  if (!isNil(O.valuePeriod)) {
+    const { start, end } = O.valuePeriod;
+    if (start || end) return `${start ?? "?"} – ${end ?? "ongoing"}`;
+  }
+  if (!isNil(O.valueSampledData)) return "Waveform data"; // not readable as text; link to a viewer if needed
+  if (!isNil(O.dataAbsentReason)) return `No result: ${conceptText(O.dataAbsentReason) ?? "reason not given"}`;
+  if (O.value && typeof O.value !== "object") return String(O.value);
   return null;
 }
+
 export const getValueFromResource = (resourceItem) => {
   const n = resourceItem?.valueQuantity ? Number(resourceItem?.valueQuantity?.value ?? undefined) : undefined;
   if (isFinite(n)) {
@@ -324,15 +343,10 @@ export const getValueFromResource = (resourceItem) => {
 };
 
 export function getValueBlockFromQuantity(O) {
-  if (!O) {
-    return {
-      value: null,
-      unit: null,
-    };
-  }
+  if (!O) return { value: null, unit: null };
   const q = O.valueQuantity ?? (O.value && typeof O.value === "object" && "value" in O.value ? O.value : null);
-  if (!q) return { value: null, unit: O.code ? null : null };
-  return { value: q.value ?? null, unit: O.code ? null : (q.unit ?? null) };
+  if (!q) return { value: null, unit: null };
+  return { value: q.value ?? null, unit: q.unit ?? q.code ?? null };
 }
 
 export function getValueDisplayWithRef(valueStr, rangeSummary) {
@@ -478,3 +492,5 @@ export function getFlowSheetObservationURLS(patientId) {
     ];
   return [`Observation?patient=${patientId}`];
 }
+export const codeableConceptText = (cc) =>
+  cc?.text || cc?.coding?.find((c) => c.display)?.display || cc?.coding?.[0]?.code || "";

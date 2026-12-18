@@ -3,10 +3,10 @@ import PropTypes from "prop-types";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
-import Summary from "@components/Summary";
+import ResponseSummary from "@components/ResponseSummary";
 import { isEmptyArray } from "@util";
 
-export default function Summaries({ summaryError, summaries }) {
+export default function ResponseSummaries({ summaryError, summaries }) {
   if (summaryError) {
     return <Alert severity="error">Error loading data.</Alert>;
   }
@@ -22,11 +22,11 @@ export default function Summaries({ summaryError, summaries }) {
         const dataObject = summaries[questionnaireId]??{};
         return (
           <Box className="summary-container" key={`summary_${questionnaireId}_${index}`}>
-            <Summary
+            <ResponseSummary
               questionnaireId={questionnaireId}
               data={dataObject}
               key={`questionnaire_summary_${index}`}
-            ></Summary>
+            ></ResponseSummary>
             {index !== keys.length - 1 && (
               <Divider
                 className="print-hidden"
@@ -42,7 +42,7 @@ export default function Summaries({ summaryError, summaries }) {
   );
 }
 
-Summaries.propTypes = {
+ResponseSummaries.propTypes = {
   summaries: PropTypes.object,
   summaryError: PropTypes.bool
 };

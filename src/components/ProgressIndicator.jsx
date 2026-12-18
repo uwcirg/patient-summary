@@ -25,6 +25,7 @@ export default function ProgressIndicator({ resources, sx }) {
         bottom: 0,
         zIndex: theme.zIndex.drawer + 1,
         padding: theme.spacing(2, 2),
+        backgroundColor: "#FFFFFF",
         ...(typeof sx === "function" ? sx(theme) : sx),
       })}
     >

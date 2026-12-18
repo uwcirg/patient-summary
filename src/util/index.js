@@ -1,11 +1,7 @@
 import dayjs from "dayjs";
 import ChartConfig from "@config/chart_config";
 import defaultSections, { sections } from "@config/sections_config";
-import {
-  DEFAULT_TOOLBAR_HEIGHT,
-  QUESTIONNAIRE_ANCHOR_ID_PREFIX,
-  queryNeedPatientBanner,
-} from "@/consts";
+import { DEFAULT_TOOLBAR_HEIGHT, QUESTIONNAIRE_ANCHOR_ID_PREFIX, queryNeedPatientBanner } from "@/consts";
 
 export const shortDateRE = /^\d{4}-\d{2}-\d{2}$/; // matches '2012-04-05'
 export const dateREZ =
@@ -119,7 +115,9 @@ export function getSectionsToShow() {
     return item;
   });
   sections.forEach((section) => {
-    if (targetSections.indexOf(section.id.toLowerCase()) !== -1) sectionsToShow.push(section);
+    if (targetSections.indexOf(section.id.toLowerCase()) !== -1) {
+      sectionsToShow.push(section);
+    }
   });
   if (!isEmptyArray(sectionsToShow)) return sectionsToShow;
   return defaultSections;
@@ -329,8 +327,13 @@ export function shouldShowPatientInfo(client) {
 }
 export function shouldShowNav() {
   const sections = getSectionsToShow();
+  if (sections?.length === 1 && sections[0]?.showSidebar) return true;
   if (isEmptyArray(sections) || sections.length === 1) return false;
   return String(getEnv("REACT_APP_DISABLE_NAV")).toLowerCase() !== "true";
+}
+export function getNavSections(sections) {
+  if (!sections) return [];
+  return [new Set(...sections, ...sections.flatMap((s) => s.subSections ?? []))].flat();
 }
 export function getAppHeight() {
   return `calc(100vh - ${DEFAULT_TOOLBAR_HEIGHT * 4}px)`;
@@ -445,7 +448,9 @@ export function normalizeHTMLStr(s) {
 }
 
 export function normalizeStr(s) {
-  return String(s ?? "").trim().toLowerCase();
+  return String(s ?? "")
+    .trim()
+    .toLowerCase();
 }
 
 export function fuzzyMatch(a, b) {

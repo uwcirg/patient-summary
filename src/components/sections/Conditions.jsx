@@ -1,13 +1,13 @@
 import * as React from "react";
 import PropTypes from "prop-types";
 import Alert from "@mui/material/Alert";
+import Chip from "@mui/material/Chip";
 import Error from "@/components/ErrorComponent";
 import DataTable from "@/components/DataTable";
 import { isEmptyArray } from "@/util";
 
 export default function Conditions(props) {
   const { data } = props;
-
   const columns = [
     {
       title: "ID",
@@ -15,55 +15,30 @@ export default function Conditions(props) {
       hidden: true,
     },
     {
+      title: "Date",
+      field: "recordedDate",
+      cellStyle: { minWidth: { lg: 120 } },
+    },
+    {
       title: "Condition",
       field: "condition",
     },
-    {
-      title: "Onset Date",
-      field: "onsetDateTime",
-    },
-    {
-      title: "Recorded Date",
-      field: "recordedDate",
-    },
+    // {
+    //   title: "Onset Date",
+    //   field: "onsetDateTime",
+    // },
     {
       title: "Status",
-      field: "status",
+      field: "clinicalStatus",
       emptyText: "--",
       render: (rowData) =>
-        String(rowData.status).toLowerCase() === "confirmed" ? (
-          <span className="text-success">{rowData.status}</span>
+        String(rowData.clinicalStatus).toLowerCase() === "active" ? (
+          <Chip label={rowData.clinicalStatus} color="success" sx={{ fontWeight: "bold" }} size="small" />
         ) : (
-          <span className="text-error">{rowData.status}</span>
+          <Chip label={rowData.clinicalStatus} color="default" size="small" />
         ),
     },
   ];
-
-  const renderPrintView = (data) => {
-    const displayColumns = columns.filter((column) => !column.hidden);
-    return (
-      <table>
-        <thead>
-          <tr>
-            {displayColumns.map((column, index) => (
-              <th key={`print_head_${index}`}>{column.title}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((result, index) => {
-            return (
-              <tr key={`print_row_${index}`}>
-                {displayColumns.map((column, index) => (
-                  <td key={`print_cell_${index}`}>{result[column.field]}</td>
-                ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    );
-  };
 
   if (data?.error) {
     return <Error message={data.error}></Error>;
@@ -77,10 +52,13 @@ export default function Conditions(props) {
     );
 
   return (
-    <>
-      <DataTable columns={columns} data={data} />
-      <div className="print-only">{renderPrintView(data)}</div>
-    </>
+    <DataTable
+      columns={columns}
+      data={data}
+      containerSx={{ boxShadow: "none" }}
+      defaultOrderBy="recordedDate"
+      defaultOrder="desc"
+    />
   );
 }
 

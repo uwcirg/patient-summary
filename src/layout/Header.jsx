@@ -9,8 +9,8 @@ import ClickAwayListener from "@mui/material/ClickAwayListener";
 import { Divider } from "@mui/material";
 import Grow from "@mui/material/Grow";
 import InfoIcon from "@mui/icons-material/InfoOutlined";
-import ListItemIcon from "@mui/material/ListItemIcon";
-import ListItemText from "@mui/material/ListItemText";
+// import ListItemIcon from "@mui/material/ListItemIcon";
+// import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import MenuList from "@mui/material/MenuList";
 import Paper from "@mui/material/Paper";
@@ -28,12 +28,13 @@ import {
   getEnvProjectId,
   getSectionsToShow,
   imageOK,
-  scrollToElement,
+  // scrollToElement,
   toAbsoluteUrl,
 } from "../util";
 import { FhirClientContext } from "../context/FhirClientContext";
 import About from "../components/About";
 import PatientInfo from "../components/PatientInfo";
+import SectionList from "../components/SectionList";
 
 export default function Header(props) {
   const theme = useTheme();
@@ -44,11 +45,11 @@ export default function Header(props) {
   const desktopImgRef = useRef(null);
   const mobileImgRef = useRef(null);
   const sections = getSectionsToShow();
-  const shouldShowSections = sections && sections.length > 1;
+  const shouldShowSections = sections && sections.length > 0;
   const { returnURL, inEHR } = props;
   // return URL is provided when launching the app via FEMR, e.g. dashboard URL
   const LOCATION_URL = returnURL ? returnURL : null;
-  const locationEvent = () => window.location.href = LOCATION_URL?? "/";
+  const locationEvent = () => (window.location.href = LOCATION_URL ?? "/");
   const getDesktopImgSrc = async () => {
     const projectUrl = toAbsoluteUrl(`/assets/${getEnvProjectId()}/img/logo.png`);
     const ok = await isImagefileExist(projectUrl).catch(() => false);
@@ -81,7 +82,7 @@ export default function Header(props) {
           component="h2"
           color="primary"
           sx={{
-            fontSize: {xs: "1.1rem", sm: "1.2rem", md: "1.3rem"},
+            fontSize: { xs: "1.1rem", sm: "1.2rem", md: "1.3rem" },
             display: inEHR ? "block" : { xs: "none", sm: "none", md: "block" },
           }}
           className="print-hidden"
@@ -173,7 +174,7 @@ export default function Header(props) {
         variant="outlined"
         sx={{
           backgroundColor: "#FFF",
-          display: "none" // hide about button for now since the content is not ready, can be turned on when needed
+          display: "none", // hide about button for now since the content is not ready, can be turned on when needed
         }}
         {...props}
       >
@@ -231,8 +232,9 @@ export default function Header(props) {
             md: "none",
             lg: "none",
             xl: "inline-flex",
-          }
-        }}>
+          },
+        }}
+      >
         {!shouldHideReturnButton() && renderReturnButton()}
         {renderPrintButton()}
         {renderAboutButton()}
@@ -244,7 +246,7 @@ export default function Header(props) {
       <IconButton
         sx={{
           display: {
-            sx: "inline-flex",
+            xs: "inline-flex",
             sm: "inline-flex",
             md: "inline-flex",
             lg: "inline-flex",
@@ -293,20 +295,11 @@ export default function Header(props) {
                       <Divider></Divider>
                     </Box>
                   )}
-                  {shouldShowSections &&
-                    sections.map((section, index) => (
-                      <MenuItem
-                        onClick={(e) => {
-                          scrollToElement(`anchor_${section.id.toLowerCase()}`);
-                          handleMobileMenuClose(e);
-                        }}
-                        key={`${section.id ?? index}_menuitem`}
-                      >
-                        <ListItemIcon>{section.icon({ fontSize: "small" })}</ListItemIcon>
-                        <ListItemText>{section.title}</ListItemText>
-                      </MenuItem>
-                    ))}
-                  {shouldShowSections && <Divider sx={{ display: "none" }}></Divider>}
+                  {shouldShowSections && (
+                    <SectionList list={sections} expanded={true} onClickEvent={handleMobileMenuClose}></SectionList>
+                  )}
+
+                  {shouldShowSections && <Divider></Divider>}
                   <MenuItem>
                     {renderPrintButton({
                       variant: "text",
@@ -330,15 +323,14 @@ export default function Header(props) {
     return <About open={aboutModalOpen} onClose={() => setAboutModalOpen(false)}></About>;
   };
   const handleMobileMenuClose = (event) => {
-    if (anchorEl && anchorEl.contains(event.target)) {
+    if (event?.target && anchorEl?.contains(event.target)) {
       return;
     }
-
     setMobileMenuOpen(false);
   };
   const handleMobileMenuToggle = (event) => {
-    setAnchorEl(anchorEl ? null : event.currentTarget);
-    setMobileMenuOpen((prevOpen) => !prevOpen);
+    setAnchorEl(event.currentTarget);
+    setMobileMenuOpen((prev) => !prev);
   };
   const handleListKeyDown = (event) => {
     if (event.key === "Tab") {
@@ -369,12 +361,12 @@ export default function Header(props) {
     <>
       <AppBar position="fixed" elevation={1} sx={{ paddingRight: "0 !important", paddingLeft: "0 !important" }}>
         <Toolbar
-          sx={theme => ({
+          sx={(theme) => ({
             backgroundColor: theme.palette.lighter ? theme.palette.lighter.main : "#FFF",
             color: theme.palette.secondary ? theme.palette.secondary.main : "#444",
             zIndex: theme.zIndex.drawer + 1,
             paddingLeft: theme.spacing(2),
-            paddingRight: theme.spacing(2)
+            paddingRight: theme.spacing(2),
           })}
           disableGutters
           variant="dense"
@@ -388,16 +380,18 @@ export default function Header(props) {
             }}
             sx={{
               alignItems: "center",
-              width: "100%"
-            }}>
+              width: "100%",
+            }}
+          >
             {renderLogo()}
             {renderTitle()}
             <Stack
               direction={"row"}
               sx={{
                 alignItems: "center",
-                flex: "1 1"
-              }}>
+                flex: "1 1",
+              }}
+            >
               {!inEHR && renderPatientInfo()}
               {renderDesktopMenu()}
             </Stack>

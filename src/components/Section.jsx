@@ -74,6 +74,7 @@ export default function Section({ section, data, ready }) {
           className="section-wrapper"
           sx={(theme) => ({
             padding: theme.spacing(1),
+            backgroundColor: "background.main",
           })}
           elevation={0}
         >

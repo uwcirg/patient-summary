@@ -29,10 +29,10 @@ export const themes = {
     ...defaultOptions,
     palette: {
       background: {
-        main: "#FaFaFa",
+        main: "#f4f6f8",
       },
       lightest: {
-        main: "#fafafa",
+        main: "#F8F9FB",
       },
       lighter: {
         main: indigo[50],

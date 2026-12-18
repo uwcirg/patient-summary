@@ -11,22 +11,24 @@ import { isEmptyArray, scrollToElement } from "@util";
 export default function SectionList(props) {
   const theme = useTheme();
   const { list, onClickEvent, expanded } = props;
-  const renderList = !isEmptyArray(list) ? list : null;
+  const renderList = !isEmptyArray(list)
+    ? list.map((section) => (section.subSections?.length ? section.subSections : section)).flat()
+    : null;
   if (isEmptyArray(renderList)) return false;
   return (
-    <List className="sections-list" sx={{ marginTop: theme.spacing(2) }}>
+    <List className="sections-list" aria-label="sections list">
       {renderList.map((section, index) => (
         <ListItem
           key={`listItem_${index}`}
           disablePadding
           sx={{ minHeight: "50px" }}
+          onClick={(e) => {
+            e.stopPropagation();
+            scrollToElement(`anchor_${String(section.id).toLowerCase()}`);
+            if (onClickEvent) onClickEvent();
+          }}
         >
-          <ListItemButton
-            onClick={() => {
-              scrollToElement(`anchor_${String(section.id).toLowerCase()}`);
-              if (onClickEvent) onClickEvent();
-            }}
-          >
+          <ListItemButton>
             {section.icon && (
               <ListItemIcon
                 title={section.title}
@@ -48,9 +50,9 @@ export default function SectionList(props) {
                     sx: {
                       fontWeight: 500,
                       whiteSpace: "normal",
-                      textWrap: "balance"
+                      textWrap: "balance",
                     },
-                  }
+                  },
                 }}
               />
             )}
@@ -65,5 +67,5 @@ SectionList.propTypes = {
   list: PropTypes.array,
   onClickEvent: PropTypes.func,
   expandFlag: PropTypes.bool,
-  expanded: PropTypes.bool
+  expanded: PropTypes.bool,
 };

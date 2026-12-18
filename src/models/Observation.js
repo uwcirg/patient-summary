@@ -1,5 +1,15 @@
+import { coalesce, getCorrectedISODate, isEmptyArray, toMaybeDate } from "@util";
 import { ObservationResultsBuilder } from "./resultBuilders/FhirResultBuilder";
-import { getCorrectedISODate, isEmptyArray } from "@/util";
+import {
+  conceptCode,
+  conceptText,
+  formatValueQuantity,
+  getComponentValues,
+  getReferenceRangeDisplay,
+  getValueBlockFromQuantity,
+  getValueDisplayWithRef,
+  getValueText,
+} from "@/util/fhirUtil";
 
 class Observation {
   constructor(dataObj) {
@@ -36,14 +46,43 @@ class Observation {
     return "";
   }
 
-  toObj() {
+  static toObj(O) {
+    const oDateRaw = coalesce(
+      O.effectiveDateTime,
+      O.effectiveInstant,
+      O.effectivePeriod?.end,
+      O.effectivePeriod?.start,
+      O.issued,
+    );
+    const dateForSort = toMaybeDate(oDateRaw);
+    const categoryFirst = !isEmptyArray(O.category) ? O.category[0] : null;
+    const valueBlock = getValueBlockFromQuantity(O);
+    const valueText = getValueText(O);
+    const referenceRange = O.referenceRange ?? [];
+    const referenceRangeSummary = getReferenceRangeDisplay(referenceRange);
+    const displayValue = formatValueQuantity(valueBlock, valueText);
+    const displayValueWithRef = getValueDisplayWithRef(displayValue, referenceRangeSummary);
+    const componentValues = getComponentValues(O.component);
+
     return {
-      id: this.id,
-      category: this.category,
-      status: this.status,
-      displayText: this.displayText,
-      valueText: this.valueText,
-      dateText: this.dateText,
+      id: O.id ?? null,
+      category: conceptText(categoryFirst),
+      status: O.status ?? null,
+      displayText: conceptText(O.code),
+      componentValues: componentValues,
+      value: valueBlock,
+      valueText,
+      dateText: getCorrectedISODate(oDateRaw) ?? null,
+      date: dateForSort ?? oDateRaw ?? null,
+      interpretation: conceptText(O.interpretation?.[0]) ?? null,
+      interpretationCode: conceptCode(O.interpretation?.[0]) ?? null,
+      referenceRange,
+      referenceRangeSummary,
+      displayValue,
+      displayValueWithRef,
+      resultText: !isEmptyArray(componentValues)
+        ? componentValues.map((c) => `${c.text ?? ""}: ${c.displayValue ?? ""}`).join("; ")
+        : displayValueWithRef,
     };
   }
 
@@ -53,7 +92,7 @@ class Observation {
 
   static getGoodData(data) {
     if (isEmptyArray(data)) return [];
-    return data?.filter((item) => item.componentValues || (item.value && item.value.value) || item.valueText);
+    return data.filter((item) => !isEmptyArray(item.componentValues) || !!item.displayValue);
   }
 }
 export default Observation;

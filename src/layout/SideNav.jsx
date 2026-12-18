@@ -129,13 +129,13 @@ export default function SideNav (props) {
             xl: "block",
           },
         }}
-        slotProps={{
-          paper: {
-            sx: {
-              backgroundColor: (theme) => theme.palette.background.main,
-            },
-          },
-        }}
+        // slotProps={{
+        //   paper: {
+        //     sx: {
+        //       backgroundColor: (theme) => theme.palette.background.main,
+        //     },
+        //   },
+        // }}
       >
         <Toolbar variant="dense" />
         {renderDrawerHeaderButton()}

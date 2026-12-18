@@ -13,7 +13,7 @@ import Chart from "./Chart";
 import ScoringSummary from "./sections/ScoringSummary";
 import { QUESTIONNAIRE_ANCHOR_ID_PREFIX } from "@/consts";
 
-export default function Summary(props) {
+export default function ResponseSummary(props) {
   const { questionnaireId, data: summary } = props;
   const hasChart = hasData(summary?.chartData);
   const anchorElementStyle = {
@@ -131,7 +131,7 @@ export default function Summary(props) {
     </>
   );
 }
-Summary.propTypes = {
+ResponseSummary.propTypes = {
   questionnaireId: PropTypes.string.isRequired,
   patientBundle: PropTypes.object,
   data: PropTypes.object,

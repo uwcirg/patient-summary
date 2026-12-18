@@ -1,18 +1,9 @@
 import { coalesce, isEmptyArray, toMaybeDate, toMillis } from "@util";
 import Condition from "@models/Condition";
+import Medication from "@models/Medication";
 import Observation from "@models/Observation";
 import QuestionnaireScoringBuilder from "./QuestionnaireScoringBuilder";
-import {
-  conceptCode,
-  conceptText,
-  formatValueQuantity,
-  getComponentValues,
-  getReferenceRangeDisplay,
-  getResourcesByResourceType,
-  getValueBlockFromQuantity,
-  getValueDisplayWithRef,
-  getValueText,
-} from "@/util/fhirUtil";
+import { getResourcesByResourceType } from "@/util/fhirUtil";
 
 export class FhirResultBuilder {
   constructor(patientBundle) {
@@ -38,7 +29,9 @@ export class FhirResultBuilder {
       .map((row) => ({
         ...row,
         _sortDate:
-          toMaybeDate(coalesce(row.authoredDate, row.lastUpdated)) ?? coalesce(row.authoredDate, row.lastUpdated) ?? 0,
+          toMaybeDate(coalesce(row.authoredDate, row.lastUpdated)) ??
+          coalesce(row.authoredDate, row.lastUpdated, row.date) ??
+          0,
       }))
       .sort((a, b) => {
         const ta = a._sortDate instanceof Date ? a._sortDate.getTime() : Number(new Date(a._sortDate)) || 0;
@@ -50,7 +43,11 @@ export class FhirResultBuilder {
 
   build(resourceType, patientBundle, params) {
     const bundle = patientBundle ? patientBundle : this.patientBundle;
-    switch (String(resourceType).toLowerCase()) {
+    const type = String(resourceType).toLowerCase()
+    switch (type) {
+      case "medicationrequest":
+      case "medicationstatement":
+        return new MedicationResultsBuilder(bundle).build(getResourcesByResourceType(bundle, type));
       case "condition":
         return new ConditionResultsBuilder().build(getResourcesByResourceType(bundle, "condition"));
       case "observation":
@@ -71,31 +68,30 @@ export class ConditionResultsBuilder extends FhirResultBuilder {
     super(patientBundle);
   }
   formattData(data) {
-    if (!data) return null;
-    const goodData = Condition.getGoodData(data);
-    return goodData.map((item) => {
-      const o = new Condition(item);
-      return o.toObj();
-    });
+    if (isEmptyArray(data)) return [];
+    const rows = data.map((O) => Condition.toObj(O)); // convert
+    const goodRows = Condition.getGoodData(rows);
+    return this.sortRowsByDateDesc([...goodRows]);
   }
   build(patientBundle) {
     const conditions = getResourcesByResourceType(patientBundle ?? this.patientBundle, "condition");
-    const rows = (conditions || []).map((C) => {
-      const oDateRaw = coalesce(C.onsetDateTime, C.onsetPeriod?.end, C.onsetPeriod?.start, C.recordedDate);
-      const dateForSort = toMaybeDate(oDateRaw);
+    return this.formattData(conditions || []);
+  }
+}
 
-      return {
-        id: C.id ?? null,
-        condition: conceptText(C.code),
-        status: conceptText(C.verificationStatus),
-        clinicalStatus: conceptText(C.clinicalStatus) ?? null,
-        recordedDate: C.recordedDate ?? null,
-        onsetDateTime: oDateRaw ?? null,
-        date: dateForSort ?? oDateRaw ?? null,
-      };
-    });
-
-    return this.formattData(this.sortRowsByDateDesc(rows));
+export class MedicationResultsBuilder extends FhirResultBuilder {
+  constructor(patientBundle) {
+    super(patientBundle);
+  }
+  formatData(data) {
+    if (isEmptyArray(data)) return [];
+    const rows = data.map((O) => Medication.toObj(O)); // convert
+    const goodRows = Medication.getGoodData(rows);
+    return this.sortRowsByDateDesc([...goodRows]);
+  }
+  build(patientBundle, type = "medicationrequest") {
+    const medications = getResourcesByResourceType(patientBundle ?? this.patientBundle, type);
+    return this.formatData(medications);
   }
 }
 
@@ -104,59 +100,15 @@ export class ObservationResultsBuilder extends FhirResultBuilder {
     super(patientBundle);
   }
 
-  formatData(data) {
-    if (!data) return null;
-    const goodData = Observation.getGoodData(data);
-    return goodData
-      .map((item) => {
-        const o = new Observation(item);
-        return o.toObj();
-      })
-      .sort((a, b) => {
-        return new Date(b.dateText).getTime() - new Date(a.dateText).getTime();
-      });
+  formatData(observations) {
+    if (isEmptyArray(observations)) return [];
+    const rows = observations.map((O) => Observation.toObj(O)); // convert
+    const goodRows = Observation.getGoodData(rows);
+    return this.sortRowsByDateDesc([...goodRows]); // sort a copy, newest first
   }
-
   build(patientBundle) {
     const bundle = patientBundle ?? this.patientBundle;
-    const observations = getResourcesByResourceType(bundle, "Observation");
-    const rows = (observations || []).map((O) => {
-      const oDateRaw = coalesce(
-        O.effectiveDateTime,
-        O.effectiveInstant,
-        O.effectivePeriod?.end,
-        O.effectivePeriod?.start,
-        O.issued,
-      );
-      const dateForSort = toMaybeDate(oDateRaw);
-      const categoryFirst = !isEmptyArray(O.category) ? O.category[0] : null;
-      const valueBlock = getValueBlockFromQuantity(O);
-      const valueText = getValueText(O);
-      const referenceRange = O.referenceRange ?? [];
-      const referenceRangeSummary = getReferenceRangeDisplay(referenceRange);
-      const displayValue = formatValueQuantity(valueBlock, valueText);
-      const displayValueWithRef = getValueDisplayWithRef(displayValue, referenceRangeSummary);
-
-      return {
-        id: O.id ?? null,
-        category: conceptText(categoryFirst),
-        status: O.status ?? null,
-        displayText: conceptText(O.code),
-        componentValues: getComponentValues(O.component),
-        value: valueBlock,
-        valueText,
-        dateText: oDateRaw ?? null,
-        date: dateForSort ?? oDateRaw ?? null,
-        interpretation: conceptText(O.interpretation?.[0]) ?? null,
-        interpretationCode: conceptCode(O.interpretation?.[0]) ?? null,
-        referenceRange,
-        referenceRangeSummary,
-        displayValue,
-        displayValueWithRef,
-      };
-    });
-
-    return this.formatData(this.sortRowsByDateDesc(rows));
+    return this.formatData(getResourcesByResourceType(bundle, "Observation") ?? []);
   }
 }
 

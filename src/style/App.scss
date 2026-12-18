@@ -2,7 +2,7 @@
 $chart-background-color: #fff;
 $muted-text-color: #4f4d4d;
 $border-color: #e0e0e0;
-$app-background-color: #faf9fa;
+$app-background-color: #F4F6F8;
 $summary-container-background-color: #fff;
 $default-print-background-color: #fff;
 $default-print-color: #444;
@@ -39,6 +39,10 @@ body {
   font-family: "Roboto", sans-serif;
   font-size: 14px !important;
   background-color: $app-background-color;
+  & .app-loading {
+    overflow: hidden;
+    background-color: #FFF;
+  }
 }
 /* Standard properties for Firefox */
 body {
@@ -182,6 +186,13 @@ p {
 .text-danger {
   color: #8d0303;
 }
+table {
+  th {
+    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: .04em;
+  }
+}
 
 .MuiTable-root {
   border-collapse: separate !important;
@@ -195,7 +206,7 @@ p {
     th {
       white-space: pre-line;
       font-size: 0.8rem;
-      padding: 2px 8px !important;
+      //: 2px 8px !important;
     }
   }
 }
