@@ -74,44 +74,55 @@ const renderProReport = (props) => {
     </Suspense>
   );
 };
-const Conditions = lazy(() => import("../components/sections/Conditions"));
-const renderConditions = (props) => {
-  return (
-    <Suspense fallback={renderLoader()}>
-      <Conditions data={props?.Condition}></Conditions>
-    </Suspense>
-  );
-};
-const Observation = lazy(() => import("../components/sections/Observations"));
-const renderObservations = (props) => {
-  return (
-    <Suspense fallback={renderLoader()}>
-      <Observation data={props?.Observation}></Observation>
-    </Suspense>
-  );
-};
-const Medications = lazy(() => import("../components/sections/Medications"));
-const renderMedications = (props) => {
-  const combinedData = [
-    ...new Set(props?.MedicationRequest || []),
-    ...new Set(props?.MedicationStatement || []),
-  ].filter(Boolean);
-  return (
-    <Suspense fallback={renderLoader()}>
-      <Medications data={combinedData}></Medications>
-    </Suspense>
-  );
-};
 
 const ResponseSummaries = lazy(() => import("../components/sections/ResponseSummaries"));
 const renderResponseSummaries = (props) => {
   return <Suspense fallback={renderLoader()}>{<ResponseSummaries {...props}></ResponseSummaries>}</Suspense>;
 };
 
+// ---------------------------------------------------------------------------
+// Table sections
+//   A section with a `table` field is rendered by the generic ResourceTable.
+//   table.columns         – DataTable column defs. Use `renderer: "<key>"` for a
+//                           shared cell renderer in ResourceTable (statusChip,
+//                           observationValue), or `render: (row) => …` for a one-off.
+//   table.defaultOrderBy  – field to sort by initially
+//   table.defaultOrder    – "asc" | "desc"
+//   table.emptyMessage    – text of the no-data Alert
+//   table.emptyClassName  – class on the no-data Alert
+//   getData(props)        – optional; picks/shapes the rows from the fetched
+//                           resources. Defaults to every type in `resources`,
+//                           merged.
+// ---------------------------------------------------------------------------
+
+// Merges the lists for several resource types. `new Set([...obj])` would throw if a
+// list were an `{ error }` object, so non-arrays are skipped; if every list failed,
+// the first error is returned so ResourceTable can show it.
+// A single list is returned as is (same reference), so the useMemo hooks in
+// ResourceTable and DataTable don't re-run, and re-sort, on every render.
+const mergeResources = (...lists) => {
+  const arrays = lists.filter(Array.isArray);
+  if (!arrays.length) return lists.find((list) => list?.error) ?? [];
+  if (arrays.length === 1) return arrays[0];
+  return [...new Set(arrays.flat())].filter(Boolean);
+};
+
+const getSectionData = (section, props) =>
+  section.getData
+    ? section.getData(props)
+    : mergeResources(...(section.resources ?? []).map((type) => props?.[type]));
+
+const ResourceTable = lazy(() => import("../components/ResourceTable"));
+const renderTableSection = (section, props) => (
+  <Suspense fallback={renderLoader()}>
+    <ResourceTable data={getSectionData(section, props)} {...section.table}></ResourceTable>
+  </Suspense>
+);
+
 const Summary = lazy(() => import("../components/sections/Summary"));
 const DEFAULT_RESOURCES = ["Questionnaire", "QuestionnaireResponse"];
 
-const baseSections = [
+const sectionDefinitions = [
   {
     id: "scoreSummary",
     title: "Score Summary",
@@ -144,7 +155,19 @@ const baseSections = [
     title: "Conditions",
     resources: ["Condition"],
     icon: (props) => <MedicalInformationIcon fontSize="medium" color="primary" {...props}></MedicalInformationIcon>,
-    component: (props) => renderConditions(props),
+    table: {
+      columns: [
+        { title: "ID", field: "id", hidden: true },
+        { title: "Date", field: "recordedDate", cellStyle: { minWidth: { lg: 120 } } },
+        { title: "Condition", field: "condition" },
+        // { title: "Onset Date", field: "onsetDateTime" },
+        { title: "Status", field: "clinicalStatus", emptyValue: "--", renderer: "statusChip" },
+      ],
+      defaultOrderBy: "recordedDate",
+      defaultOrder: "desc",
+      emptyMessage: "No recorded condition",
+      emptyClassName: "condition-no-data",
+    },
     summary: { order: 1, limit: 200 },
     //default: true,
   },
@@ -153,7 +176,21 @@ const baseSections = [
     title: "Clinical Measurements, Labs, and Vitals",
     resources: ["Observation"],
     icon: (props) => <FactCheckIcon fontSize="medium" color="primary" {...props}></FactCheckIcon>,
-    component: (props) => renderObservations(props),
+    table: {
+      columns: [
+        { title: "ID", field: "id", hidden: true },
+        { title: "Date", field: "dateText", emptyValue: "--", cellStyle: { minWidth: { lg: 120 } } },
+        { title: "Type", field: "displayText", emptyValue: "--" },
+        // resultText is plain text, used for sorting/search; the cell renders ObservationValue
+        { title: "Result", field: "resultText", renderer: "observationValue" },
+        { title: "Category", field: "category", emptyValue: "--" },
+        // { title: "Status", field: "status", emptyValue: "--" },
+      ],
+      defaultOrderBy: "dateText",
+      defaultOrder: "desc",
+      emptyMessage: "No recorded observation",
+      emptyClassName: "observation-no-data",
+    },
     summary: { order: 4, limit: 200, fullWidth: true },
     //default: true,
   },
@@ -163,11 +200,32 @@ const baseSections = [
     // More than one resource type in a single section:
     resources: ["MedicationRequest", "MedicationStatement"],
     icon: (props) => <MedicationIcon fontSize="medium" color="primary" {...props}></MedicationIcon>,
-    component: (props) => renderMedications(props),
+    table: {
+      columns: [
+        { title: "ID", field: "id", hidden: true },
+        { title: "Date", field: "dateText", emptyValue: "--", cellStyle: { minWidth: { lg: 120 } } },
+        { title: "Medication", field: "displayText", emptyValue: "--" },
+        // { title: "Source", field: "sourceLabel", emptyValue: "--" },
+        { title: "Status", field: "status", emptyValue: "--", renderer: "statusChip" },
+      ],
+      defaultOrderBy: "dateText",
+      defaultOrder: "desc",
+      emptyMessage: "No recorded medication",
+      emptyClassName: "medication-no-data",
+    },
     summary: { order: 2, limit: 200 },
     //default: true,
   },
 ];
+
+// Table sections get their `component` generated, so Summary and the section
+// views keep calling `section.component(props)` as before.
+const baseSections = sectionDefinitions.map((section) =>
+  section.table && !section.component
+    ? { ...section, component: (props) => renderTableSection(section, props) }
+    : section,
+);
+
 // Summary: one section that shows a card for each section with a `summary` field.
 //   order     – position of the card in the Summary
 //   limit     – keep only the newest N resources of each type (leave it off for

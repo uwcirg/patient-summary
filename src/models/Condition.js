@@ -32,7 +32,7 @@ class Condition {
       clinicalStatus: conceptText(C.clinicalStatus) ?? null,
       recordedDate: getCorrectedISODate(C.recordedDate) ?? null,
       onsetDateTime: getCorrectedISODate(oDateRaw) ?? null,
-      date: dateForSort ?? getCorrectedISODate(oDateRaw) ?? null,
+      date: dateForSort ?? oDateRaw ?? null,
     };
   }
   static build(bundle) {
