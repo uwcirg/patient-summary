@@ -31,7 +31,7 @@ Parameters for the app are stored in [environmental variables](http://man7.org/l
 #### Parameters
 | Parameter | Description | Allowed Values |
 | --- | --- | --- |
-| `REACT_APP_SECTIONS` | Definition of which sections to show in app. | default: `proReport`|possible sections: `proReport,summary,scoreSummary,conditions,observations,medications,questionnaireResponses`
+| `REACT_APP_SECTIONS` | Definition of which sections to show in app. | default: `proReport`,  `proReport,summary,scoreSummary,conditions,observations,medications,questionnaireResponses`
 | `REACT_APP_FHIR_OBSERVATION_CATEGORIES` | Define what categor(ies) of FHIR observations to load for the patient | `social-history,vital-signs,imaging,laboratory,procedure,survey,exam,therapy,activity,smartdata` |
 | `REACT_APP_AUTH_SCOPES` | For allowing the app to specify the delegation of a specific set of access rights via launch context. see [App Launch: Scopes and Launch Context](https://build.fhir.org/ig/HL7/smart-app-launch/scopes-and-launch-context.html) | `profile roles email patient/*.read openid fhirUser patient/QuestionnaireResponse.write` |
 | `REACT_APP_QUESTIONNAIRES` | Define the id(s) for questionnaire(s) for which responses and graph should be rendered. NOTE: querying from EPIC requires exact Id for each questionnaire. If not provided, the app will extract Id(s) from `questionnaire` of each QuestionnaireResponse resource. | example: `minicog` or `minicog,phq9` or `CIRG-MINICOG,CIRG-PHQ9` |
