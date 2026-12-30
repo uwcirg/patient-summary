@@ -36,6 +36,7 @@ export default defineConfig({
       "@context": resolve(import.meta.dirname, "./src/context"),
       "@models": resolve(import.meta.dirname, "./src/models"),
       "@util": resolve(import.meta.dirname, "./src/util"),
+      "@helpers": resolve(import.meta.dirname, "./src/models/resultBuilders/helpers"),
     },
   },
   build: {

@@ -18,7 +18,8 @@ const LazyOnVisible = React.memo(function LazyOnVisible({ children, minHeight, f
   const [ref, isVisible] = useInViewport();
 
   return (
-    <Box ref={ref} sx={{ minHeight: isVisible ? "auto" : minHeight }}>
+    // Marked while waiting, as it may never be scrolled to: the report snapshot leaves it out.
+    <Box ref={ref} data-waiting-for-scroll={isVisible ? undefined : ""} sx={{ minHeight: isVisible ? "auto" : minHeight }}>
       {isVisible ? children : (fallback ?? <Loader message="Loading..." variant="inline" />)}
     </Box>
   );

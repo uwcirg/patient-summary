@@ -1,7 +1,7 @@
 import dayjs from "dayjs";
 import ChartConfig from "@config/chart_config";
 import defaultSections, { sections } from "@config/sections_config";
-import { DEFAULT_TOOLBAR_HEIGHT, QUESTIONNAIRE_ANCHOR_ID_PREFIX, queryNeedPatientBanner } from "@/consts";
+import { CONVERSIONS, DEFAULT_TOOLBAR_HEIGHT, QUESTIONNAIRE_ANCHOR_ID_PREFIX, queryNeedPatientBanner } from "@/consts";
 
 export const shortDateRE = /^\d{4}-\d{2}-\d{2}$/; // matches '2012-04-05'
 export const dateREZ =
@@ -331,6 +331,11 @@ export function shouldShowNav() {
   if (isEmptyArray(sections) || sections.length === 1) return false;
   return String(getEnv("REACT_APP_DISABLE_NAV")).toLowerCase() !== "true";
 }
+// The sections as the section list shows them: one with subSections (the Summary) is
+// replaced by those.
+export function getListedSections(sections) {
+  return (sections ?? []).flatMap((s) => (s.subSections?.length ? s.subSections : s));
+}
 export function getNavSections(sections) {
   if (!sections) return [];
   return [new Set(...sections, ...sections.flatMap((s) => s.subSections ?? []))].flat();
@@ -437,6 +442,39 @@ export function toFiniteNumber(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * Timestamp in ms from a Date, an ISO string or a number.
+ * Returns null when missing or invalid (unlike toMillis, which returns 0 and so
+ * would sort an invalid date as 1970).
+ */
+export function toTimestamp(v) {
+  if (v == null || v === "") return null;
+  const t = v instanceof Date ? v.getTime() : typeof v === "number" ? v : Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+}
+
+/**
+ * Formats a number in the user's locale with at most `decimals` fraction digits.
+ * Returns null for anything that isn't a finite number (strings included, unlike isNumber).
+ */
+export function formatNumber(value, decimals = 0) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value.toLocaleString(undefined, { maximumFractionDigits: decimals })
+    : null;
+}
+
+/**
+ * Converts a value between two units of the same dimension in CONVERSIONS
+ * ("mass" | "length"), e.g. convertUnit(154, "[lb_av]", "kg", "mass").
+ * Returns null when the value isn't numeric or either unit is unknown.
+ */
+export function convertUnit(value, fromUnit, toUnit, dimension) {
+  const table = CONVERSIONS[dimension];
+  const n = toFiniteNumber(value);
+  if (!table || n == null || !(fromUnit in table) || !(toUnit in table)) return null;
+  return (n * table[fromUnit]) / table[toUnit];
+}
+
 export function toMillis(s) {
   if (!s) return 0;
   const t = Date.parse(s);
@@ -449,6 +487,7 @@ export function normalizeHTMLStr(s) {
 
 export function normalizeStr(s) {
   return String(s ?? "")
+    .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
 }
@@ -557,8 +596,28 @@ export function capitalizeFirstLetterSafe(text) {
   return textStr.charAt(0).toUpperCase() + textStr.slice(1).toLowerCase();
 }
 
+// Whether anything in `container` is still loading: data (skeletons) or a section's code
+// (loaders). Content that loads only when scrolled to doesn't count.
+export function isStillLoading(container) {
+  return [...container.querySelectorAll('[aria-busy="true"]')].some((el) => !el.closest("[data-waiting-for-scroll]"));
+}
+
+// Whether `url` (relative or absolute) is at the app's own address.
+export function isSameOrigin(url) {
+  try {
+    return new URL(url, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 export function captureFullHTML() {
-  const rootEl = document.getElementById("root");
+  // A copy with every section shown: the snapshot is the full report, whatever the user hid.
+  const rootEl = document.getElementById("root")?.cloneNode(true);
+  rootEl?.querySelectorAll(".section-hidden").forEach((el) => el.classList.remove("section-hidden"));
+  rootEl?.querySelectorAll(".hidden-sections-notice").forEach((el) => el.remove());
+  // Loaders of closed pop-ups that weren't scrolled to yet.
+  rootEl?.querySelectorAll("[data-waiting-for-scroll]").forEach((el) => el.remove());
   const origin = window.location.origin;
   const baseHref = `${origin}/`;
 
@@ -573,8 +632,9 @@ export function captureFullHTML() {
     })
     .join("\n");
 
-  // Collect <script> tags — rewrite relative src to absolute
+  // Collect <script> tags — rewrite relative src to absolute. Only the app's own files.
   const scripts = Array.from(document.scripts)
+    .filter((script) => !script.src || isSameOrigin(script.src))
     .map((script) => {
       if (script.src) {
         const absoluteSrc = new URL(script.src, baseHref).href;
@@ -599,10 +659,11 @@ export function captureFullHTML() {
     .join("\n");
 
   // Collect <link rel="modulepreload"> and <link rel="stylesheet"> tags
-  // rewrite relative href to absolute
+  // rewrite relative href to absolute. Only the app's own files.
   const links = Array.from(
     document.querySelectorAll("link[rel='modulepreload'], link[rel='stylesheet'], link[rel='preload']"),
   )
+    .filter((link) => isSameOrigin(link.href))
     .map((link) => {
       const absoluteHref = new URL(link.href, baseHref).href;
       const attrs = [
@@ -626,6 +687,7 @@ export function captureFullHTML() {
       ${styles}
       .print-chunks-history { display: block !important; }
       .print-table-chunk { display: block !important; }
+      .MuiDrawer-root { display: none !important;}
     </style>
     ${links}
     ${scripts}

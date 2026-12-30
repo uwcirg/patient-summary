@@ -11,6 +11,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ErrorComponent from "./ErrorComponent";
+import FhirSource from "./FhirSource";
 import { DEFAULT_ACCORDION_HEADER_HEIGHT } from "@/consts";
 
 // Generic placeholder content shown while a section's dependencies are
@@ -18,7 +19,7 @@ import { DEFAULT_ACCORDION_HEADER_HEIGHT } from "@/consts";
 // since a single section type can back charts, tables, or report text.
 const SectionSkeleton = React.memo(function SectionSkeleton() {
   return (
-    <Stack spacing={1} sx={{ padding: (theme) => theme.spacing(1, 0.5) }}>
+    <Stack spacing={1} aria-busy="true" sx={{ padding: (theme) => theme.spacing(1, 0.5) }}>
       <Stack direction="row" spacing={1} sx={{ justifyContent: "center", alignItems: "center" }}>
         <Skeleton variant="rectangular" height={120} width="40%" />
         <Skeleton variant="rectangular" height={120} width="60%" />
@@ -79,6 +80,7 @@ export default function Section({ section, data, ready }) {
           elevation={0}
         >
           {isReady ? section.component(data) : <SectionSkeleton />}
+          {isReady && <FhirSource section={section} data={data} />}
         </Paper>
       )}
       {!section.standalone && (
@@ -111,13 +113,14 @@ export default function Section({ section, data, ready }) {
           >
             {renderSectionTitle()}
           </AccordionSummary>
-          <AccordionDetails sx={{ padding: theme.spacing(1, 0.5) }}>
+          <AccordionDetails sx={{ padding: theme.spacing(1) }}>
             {!isReady && <SectionSkeleton />}
             {isReady && section.component && section.component(data)}
             {isReady && !section.body && !section.component && (
               <ErrorComponent message="no section component to render"></ErrorComponent>
             )}
             {isReady && section.body && <section>{section.body}</section>}
+            {isReady && <FhirSource section={section} data={data} />}
           </AccordionDetails>
         </Accordion>
       )}

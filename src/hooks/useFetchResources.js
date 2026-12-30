@@ -11,6 +11,7 @@ import {
   getFHIRResourceTypesToLoad,
   getFHIRResourcePaths,
 } from "@util/fhirUtil";
+import { requestWithTimeout } from "@util/fhirRequest";
 import {
   questionnairePersister,
   questionnaireQueryKey,
@@ -31,8 +32,8 @@ import {
   buildQuestionnaire,
   buildReportData,
   observationsToQuestionnaireResponses,
-} from "@models/resultBuilders/helpers";
-import QuestionnaireScoringBuilder from "@models/resultBuilders/QuestionnaireScoringBuilder";
+} from "@helpers";
+import QuestionnaireScoringBuilder from "@/models/resultBuilders/QuestionnaireScoringBuilder";
 import demoData from "@/data/demoData";
 import { FhirClientContext } from "@/context/FhirClientContext";
 import { NO_CACHE_HEADER, SOFT_ERROR_KEY } from "@/consts";
@@ -465,7 +466,8 @@ export default function useFetchResources() {
         queryKey: questionnaireQueryKey({ serverUrl, qid, exactMatchById }),
         queryFn: async () => {
           const acc = [];
-          await client.request(
+          await requestWithTimeout(
+            client,
             { url: qPath, header: NO_CACHE_HEADER },
             { pageLimit: 0, onPage: processPage(client, acc) },
           );
@@ -589,7 +591,8 @@ export default function useFetchResources() {
         if (wantQ) {
           phase1Tasks.push({
             id: QUESTIONNAIRE_RESPONSES_DATA_KEY,
-            promise: client.request(
+            promise: requestWithTimeout(
+              client,
               { url: `QuestionnaireResponse?patient=${pid}`, header: NO_CACHE_HEADER },
               { pageLimit: 0, onPage: processPage(client, qrResources) },
             ),
@@ -600,7 +603,8 @@ export default function useFetchResources() {
           obURLs.forEach((url) => {
             phase1Tasks.push({
               id: OBSERVATION_DATA_KEY,
-              promise: client.request(
+              promise: requestWithTimeout(
+                client,
                 { url: url, header: NO_CACHE_HEADER },
                 { pageLimit: 0, onPage: processPage(client, obResources) },
               ),
@@ -764,7 +768,19 @@ export default function useFetchResources() {
           entry: [{ resource: patient }, ...(questionnaireResponses ?? []), ...(questionnaires ?? [])],
         });
 
+        // What the server sent, for the "FHIR source" line of the sections: the Observations
+        // instead of the Questionnaires and responses built from them, and without
+        // Questionnaires that were loaded only to look for matches.
+        const sourceResources = [
+          ...qrResources.filter((it) => matchedQRs.includes(it)),
+          ...qResources
+            .map((q) => q?.resource ?? q)
+            .filter((q) => !speculativeQIds.includes(q?.id) || syntheticQIds.includes(q?.id)),
+          ...(syntheticQRs.length ? obResources : []),
+        ].filter((r) => ["Questionnaire", "QuestionnaireResponse", "Observation"].includes(r?.resourceType));
+
         return {
+          sourceResources,
           questionnaires,
           questionnaireResponses,
           qListToLoad,
@@ -863,8 +879,11 @@ export default function useFetchResources() {
 
       const requests = paths.map((p) => {
         const acc = []; // per-request: soft errors and results stay scoped to this path
-        return client
-          .request({ url: p.resourcePath, header: NO_CACHE_HEADER }, { pageLimit: 0, onPage: processPage(client, acc) })
+        return requestWithTimeout(
+          client,
+          { url: p.resourcePath, header: NO_CACHE_HEADER },
+          { pageLimit: 0, onPage: processPage(client, acc) },
+        )
           .then(() => {
             if (!isLive()) return acc;
             const softErrs = extractSoftErrors(acc);
@@ -899,8 +918,24 @@ export default function useFetchResources() {
       if (!isLive()) return fhirData;
 
       const { default: FhirResultBuilder } = await import("@/models/resultBuilders/FhirResultBuilder");
-      const evalEntries = extraTypes.map((t) => ({ [t]: new FhirResultBuilder(fhirData).build(t) }));
-      const evalResults = Object.assign({}, ...(evalEntries ?? []));
+      const evalResults = {};
+      for (const t of extraTypes) {
+        // One type that can't be processed must not block the others.
+        try {
+          evalResults[t] = new FhirResultBuilder(fhirData).build(t);
+        } catch (e) {
+          console.error(`Unable to process ${t} resources`, e);
+          evalResults[t] = [];
+          if (isLive()) {
+            dispatchLoaderRef.current({
+              type: "ERROR",
+              id: t,
+              errorMessage: `Unable to process data. ${e?.message ?? ""}`.trim(),
+            });
+          }
+        }
+      }
+      console.log("Phase 2 evalResults", evalResults);
 
       if (isLive()) dispatchBundleRef.current({ type: "APPEND", entry: fhirData, evalResults });
       return fhirData;
@@ -1033,6 +1068,18 @@ export default function useFetchResources() {
   const evalData = state.bundle.evalResults;
   const patientBundleEntries = state.bundle.entry;
 
+  // Resources as the server sent them (see util/resources/sectionSources).
+  const questionnaireSources = phase1Query.data?.sourceResources;
+  const fhirSources = useMemo(
+    () => ({
+      questionnaires: questionnaireSources ?? [],
+      records: patientBundleEntries
+        .map((e) => e?.resource ?? e)
+        .filter((r) => r && !["Questionnaire", "QuestionnaireResponse"].includes(r.resourceType)),
+    }),
+    [questionnaireSources, patientBundleEntries],
+  );
+
   const summaryKeys = useMemo(() => Object.keys(base.summaries), [base.summaries]);
 
   if (isReady) {
@@ -1063,6 +1110,7 @@ export default function useFetchResources() {
 
     // bundle
     patientBundle: patientBundleEntries,
+    fhirSources,
 
     // summary data
     allScoringSummaryData,

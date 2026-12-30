@@ -95,7 +95,7 @@ export default function InfoDialog(props) {
           <ButtonIcon color={buttonColor} {...buttonIconProps} />
         </IconButton>
       )}
-      <Suspense fallback={<div>Loading...</div>}>
+      <Suspense fallback={<div aria-busy="true">Loading...</div>}>
         <LazyDialogContent
           open={isOpen}
           onClose={handleClose}

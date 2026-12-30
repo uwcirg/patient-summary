@@ -13,10 +13,10 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import Scoring from "@components/Score";
 import { isEmptyArray, isNil, scrollToAnchor } from "@util";
+import { getNoDataDisplay } from "@helpers";
 import InfoDialog from "../InfoDialog";
 import ResponsesViewer from "../ResponsesViewer";
 import Meaning from "../Meaning";
-import { getNoDataDisplay } from "../../models/resultBuilders/helpers";
 
 // ─── Module-level constants ───────────────────────────────────────────────────
 const HIDDEN_COLUMN_IDS_IN_MOBILE = ["numAnswered"];

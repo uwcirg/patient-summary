@@ -5,7 +5,7 @@ import {
   getAlertFromMostRecentResponse,
   meaningFromSeverity,
   severityFromScore,
-} from "../../models/resultBuilders/helpers.jsx";
+} from "../../models/resultBuilders/helpers";
 import questionnaireConfigs from "../../config/questionnaire_config.js";
 import QuestionnaireScoringBuilder from "../../models/resultBuilders/QuestionnaireScoringBuilder";
 

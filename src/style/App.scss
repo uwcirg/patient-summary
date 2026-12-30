@@ -100,6 +100,10 @@ main {
 .print-only {
   display: none;
 }
+// a section the user hid with the section list
+.section-hidden {
+  display: none !important;
+}
 .summaries {
   padding: 8px 16px;
 }
@@ -197,7 +201,7 @@ table {
 .MuiTable-root {
   border-collapse: separate !important;
   border-spacing: 0 !important;
-  thead {
+  thead:not(.summary-header) {
     th:first-of-type {
       z-index: 10 !important;
       left: 0;

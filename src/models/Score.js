@@ -1,4 +1,4 @@
-import { severityFromScore } from "./resultBuilders/helpers";
+import { severityFromScore } from "@helpers";
 class Score {
   constructor(score, scoreParams = {}) {
     this.score = score;

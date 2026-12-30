@@ -8,6 +8,7 @@ export default function Loader({ message, styles, variant = "fullScreen", childr
   return (
     <Box
       className="print-hidden"
+      aria-busy="true" // the report snapshot waits for these (see Dashboard)
       sx={[
         variant === "fullScreen"
           ? (theme) => ({

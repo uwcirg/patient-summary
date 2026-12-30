@@ -4,8 +4,10 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import ErrorIcon from "@mui/icons-material/ErrorOutlined";
-import { getAppHeight, getSectionsToShow, isEmptyArray, saveHTMLToFHIR } from "@util";
+import { getAppHeight, getListedSections, getSectionsToShow, isEmptyArray, isStillLoading, saveHTMLToFHIR } from "@util";
 import ErrorComponent from "./ErrorComponent";
+import HiddenSectionsNotice from "./HiddenSectionsNotice";
+import HideableSection from "./HideableSection";
 import ProgressIndicator from "./ProgressIndicator";
 import Section from "./Section";
 import FloatingNavButton from "./FloatingNavButton";
@@ -17,6 +19,9 @@ import useFetchResources, {
   QUESTIONNAIRE_RESPONSES_DATA_KEY,
 } from "@/hooks/useFetchResources";
 import { FhirClientContext } from "@/context/FhirClientContext";
+import { SectionCountsContext } from "@/context/SectionCountsContext";
+import { SectionOrderContext, SECTIONS_GROUP } from "@/context/SectionOrderContext";
+import { getSectionCount } from "@/config/sections_config";
 
 const APP_HEIGHT = getAppHeight();
 
@@ -58,6 +63,26 @@ function buildSectionReadyMap(sectionsToShow, toBeLoadedResources) {
   return map;
 }
 
+const NO_COUNTS = {};
+
+// Counts for the section list. A section whose data is still loading, or failed to load,
+// has none: "0" would say that the patient has no such records.
+function buildSectionCounts(sectionsToShow, toBeLoadedResources, data) {
+  const listed = getListedSections(sectionsToShow);
+  const readyMap = buildSectionReadyMap(listed, toBeLoadedResources);
+  const failed = new Set(toBeLoadedResources.filter((r) => r.error).map((r) => normalizeType(r.id)));
+  const counts = {};
+  for (const { id, resources } of listed) {
+    if (!readyMap.get(id) || (resources ?? []).some((type) => failed.has(normalizeType(type)))) continue;
+    try {
+      counts[String(id).toLowerCase()] = getSectionCount(id, data);
+    } catch (e) {
+      console.error(`Unable to count the records of section "${id}"`, e);
+    }
+  }
+  return counts;
+}
+
 // ---------------------------------------------------------------------------
 // MemoizedSection
 // ---------------------------------------------------------------------------
@@ -82,6 +107,7 @@ export default function Dashboard() {
     errorMessages,
     errorSeverity,
     fatalError,
+    summaryError,
     toBeLoadedResources,
 
     // named values sections consume explicitly
@@ -95,6 +121,7 @@ export default function Dashboard() {
 
     // dynamic evalResults keys (Condition, Observation, etc.)
     evalData,
+    fhirSources,
     refresh,
   } = useFetchResources();
 
@@ -116,6 +143,7 @@ export default function Dashboard() {
       questionnaires,
       questionnaireResponses,
       summaries,
+      fhirSources, // raw resources, for the "FHIR source" line of each section
       // spread dynamic keys last so named keys above take precedence
       ...evalData,
     }),
@@ -127,6 +155,7 @@ export default function Dashboard() {
       questionnaires,
       questionnaireResponses,
       summaries,
+      fhirSources,
       evalData,
     ],
   );
@@ -141,20 +170,30 @@ export default function Dashboard() {
     [sectionsToShow, toBeLoadedResources],
   );
 
+  const { setCounts } = useContext(SectionCountsContext);
+  const sectionCounts = useMemo(
+    () => (isReady && !fatalError ? buildSectionCounts(sectionsToShow, toBeLoadedResources, data) : NO_COUNTS),
+    [isReady, fatalError, sectionsToShow, toBeLoadedResources, data],
+  );
+  useEffect(() => setCounts(sectionCounts), [setCounts, sectionCounts]);
+
+  const { orderSections } = useContext(SectionOrderContext);
+  const orderedSections = useMemo(
+    () => orderSections(SECTIONS_GROUP, sectionsToShow),
+    [orderSections, sectionsToShow],
+  );
+
   // Memoize rendered sections — avoids re-running map when data hasn't changed
   const sectionElements = useMemo(() => {
     if (isEmptyArray(sectionsToShow)) {
       return <Alert severity="warning">No section to show.</Alert>;
     }
-    return sectionsToShow.map((section) => (
-      <MemoizedSection
-        section={section}
-        data={data}
-        ready={sectionReadyMap.get(section.id)}
-        key={`section_${section.id}`}
-      />
+    return orderedSections.map((section) => (
+      <HideableSection id={section.id} key={`section_${section.id}`}>
+        <MemoizedSection section={section} data={data} ready={sectionReadyMap.get(section.id)} />
+      </HideableSection>
     ));
-  }, [sectionsToShow, data, sectionReadyMap]);
+  }, [sectionsToShow, orderedSections, data, sectionReadyMap]);
 
   // Memoize error section config — body only changes when messages/severity change
   const errorSection = useMemo(
@@ -194,37 +233,44 @@ export default function Dashboard() {
   }, [refresh]);
 
   useEffect(() => {
-    if (!isReady || hasSavedSnapshot.current || !sectionsRef.current) return;
+    if (!isReady || fatalError || hasSavedSnapshot.current || !sectionsRef.current) return;
+    const container = sectionsRef.current;
 
-    // MutationObserver watches for actual DOM changes in the sections container,
-    // so we only snapshot after child content (charts, tables) is truly in the DOM
-    const observer = new MutationObserver(() => {
+    // Saves once every section has loaded and the page has been quiet for 500ms. While
+    // something is still loading it does nothing: replacing the loader is a DOM change,
+    // which starts the wait again.
+    const scheduleSnapshot = () => {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = setTimeout(() => {
-        requestAnimationFrame(() => {
-          if (hasSavedSnapshot.current) return;
-          hasSavedSnapshot.current = true;
-          observer.disconnect();
-          saveHTMLToFHIR(client, patient?.id).catch(console.error);
-        });
-      }, 500); // wait 500ms of DOM quiet before snapshotting
-    });
+        if (hasSavedSnapshot.current || isStillLoading(container)) return;
+        hasSavedSnapshot.current = true;
+        observer.disconnect();
+        saveHTMLToFHIR(client, patient?.id).catch(console.error);
+      }, 500);
+    };
 
-    observer.observe(sectionsRef.current, {
+    const observer = new MutationObserver(scheduleSnapshot);
+    observer.observe(container, {
       childList: true, // watches for sections being added
       subtree: true, // watches all descendants (charts, table rows, etc.)
       attributes: false,
     });
+    scheduleSnapshot(); // in case everything is already in the page
 
-    return () => observer.disconnect();
-  }, [isReady, client, patient]);
+    return () => {
+      clearTimeout(debounceTimerRef.current);
+      observer.disconnect();
+    };
+  }, [isReady, fatalError, client, patient]);
 
   return (
-    <Box className={`app ${!isReady ? "app-loading" : ""}`}>
+    <Box className={`app ${!isReady && !summaryError ? "app-loading" : ""}`}>
       <FloatingNavButton />
-      {isReady && <RefreshButton onClick={() => refresh(true)} />}
+      {(isReady || summaryError) && <RefreshButton onClick={() => refresh(true)} />}
       <Stack className="summaries" sx={MAIN_STACK_STYLE}>
-        {!isReady && (
+        {/* isReady stays false after a failed load, so show the error in place of the loader */}
+        {!isReady && summaryError && errorSectionElement}
+        {!isReady && !summaryError && (
           <ProgressIndicator
             resources={toBeLoadedResources}
             sx={(theme) => ({
@@ -236,6 +282,7 @@ export default function Dashboard() {
         {isReady && (
           <section ref={sectionsRef} style={SECTION_STYLE}>
             {errorSectionElement}
+            {!fatalError && <HiddenSectionsNotice />}
             {!fatalError && sectionElements}
           </section>
         )}

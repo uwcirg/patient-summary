@@ -58,8 +58,8 @@ export default function ObservationValue({ row, showRef = true }) {
   }
 
   // Blood pressure: show as 120/80 mmHg
-  const sys = comps.find((c) => c.code === SYSTOLIC);
-  const dia = comps.find((c) => c.code === DIASTOLIC);
+  const sys = comps.find((c) => c.loincCodes?.includes(SYSTOLIC));
+  const dia = comps.find((c) => c.loincCodes?.includes(DIASTOLIC));
   if (sys && dia && comps.length === 2) {
     return (
       <span>

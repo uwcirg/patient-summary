@@ -6,10 +6,15 @@ export const NO_CACHE_HEADER = {
     "Cache-Control": "no-cache",
   },
 };
-export const DEFAULT_DRAWER_WIDTH = 236;
-export const MOBILE_DRAWER_WIDTH = 208;
+export const DEFAULT_DRAWER_WIDTH = 240;
+export const MOBILE_DRAWER_WIDTH = 216;
 export const DEFAULT_ACCORDION_HEADER_HEIGHT = 64;
 export const DEFAULT_TOOLBAR_HEIGHT = 52;
+// Most items a compact Summary list shows, for every section that has a cap (labs,
+// procedures, documents); the rest are counted.
+export const SUMMARY_ITEM_COUNT = 10;
+// Most earlier results or records shown when one of those items is opened.
+export const SUMMARY_HISTORY_COUNT = 10;
 export const DEFAULT_OBSERVATION_CATEGORIES =
   "social-history,vital-signs,imaging,laboratory,procedure,survey,exam,therapy,activity,smartdata";
 // uses numeric valueQuantity 0..3, maps to LOINC codings, e.g. PHQ9
@@ -51,7 +56,7 @@ export const DEFAULT_FALLBACK_SCORE_MAPS = {
 };
 // defaultAnswerOptions are what get rendered into the Questionnaire item.answerOption
 export const DEFAULT_ANSWER_OPTIONS = [0, 1, 2, 3].map((n) => ({ valueCoding: DEFAULT_VAL_TO_LOIN_CODE[n] }));
-export const LOIN_SYSTEM = "http://loinc.org";
+export const LOINC_SYSTEM = "http://loinc.org";
 export const FLOWSHEET_SYSTEM = "http://open.epic.com/FHIR/StructureDefinition/observation-flowsheet-id";
 // code IDS from UCSD Test system; these will be different in PROD, use config, REACT_APP_FLOWSHEET_CODE_IDS
 export const FLOWSHEET_CODE_IDS = [
@@ -158,3 +163,22 @@ export const NOT_TO_SHOW_CODE_DISPLAY_VALUES = ["%(WIDGET)"];
 
 export const EMPTY_CELL_STRING = "-";
 export const SOFT_ERROR_KEY = "warning";
+// How long to wait for a FHIR response (each page of it) before reporting an error
+export const FHIR_REQUEST_TIMEOUT_MS = 60 * 1000;
+
+export const UNIT_LABELS = {
+  "mm[Hg]": "mmHg",
+  "/min": "bpm",
+  kg: "kg",
+  "[lb_av]": "lb",
+  cm: "cm",
+  "[in_i]": "in",
+};
+
+// Factors to a base unit per dimension (kg, cm).
+export const CONVERSIONS = {
+  mass: { kg: 1, g: 0.001, "[lb_av]": 0.45359237, lb: 0.45359237, "[oz_av]": 0.028349523125 },
+  length: { cm: 1, m: 100, mm: 0.1, "[in_i]": 2.54, in: 2.54, "[ft_i]": 30.48 },
+};
+
+export const EXCLUDED_STATUSES = new Set(["entered-in-error", "cancelled"]);

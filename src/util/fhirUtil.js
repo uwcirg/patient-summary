@@ -1,5 +1,5 @@
 import { getEnv, getSectionsToShow, isEmptyArray, isNil, hasValue, isNumber } from "./index.js";
-import { DEFAULT_OBSERVATION_CATEGORIES, FLOWSHEET_SYSTEM, SOFT_ERROR_KEY } from "@/consts/index.js";
+import { DEFAULT_OBSERVATION_CATEGORIES, FLOWSHEET_SYSTEM, LOINC_SYSTEM, SOFT_ERROR_KEY } from "@/consts/index.js";
 
 /*
  * @param client, FHIR client object
@@ -285,9 +285,7 @@ export function formatValueQuantity({ value, unit }, fallbackText) {
   return !isNil(fallbackText) ? String(fallbackText) : null;
 }
 
-
-
-const qty = (q) => (q?.value == null ? "" : `${q.value}${q.unit ?? q.code ? " " + (q.unit ?? q.code) : ""}`);
+const qty = (q) => (q?.value == null ? "" : `${q.value}${(q.unit ?? q.code) ? " " + (q.unit ?? q.code) : ""}`);
 
 export function getValueText(O) {
   if (!O) return null;
@@ -382,6 +380,7 @@ export function getComponentValues(components = []) {
       unit,
       interpretation: conceptText(c.interpretation?.[0]) ?? null,
       interpretationCode: conceptCode(c.interpretation?.[0]) ?? null,
+      loincCodes: conceptLoincCodes(c.code),
       referenceRange,
       referenceRangeSummary,
       displayValue,
@@ -452,7 +451,7 @@ export function getCodeableCodesFromObservation(obResources) {
 export function getValidObservationsForQRs(obResources) {
   const systemCodes = getFlowsheetCodeIds();
   const flowsheetSystemKeys = [
-    getFlowsheetSystem() ?? "http://loinc.org",
+    getFlowsheetSystem() ?? LOINC_SYSTEM,
     "flowsheetId",
     "flowsheet-id",
     "flowsheetCode",
@@ -486,11 +485,33 @@ export function getFlowSheetObservationURLS(patientId) {
   if (!patientId) return [];
   const codeIds = getFlowsheetCodeIds();
   const queryCodes = codeIds?.map(encodeURIComponent)?.join(",");
-  if (queryCodes)
-    return [
-      `Observation?patient=${patientId}&code=${queryCodes}`,
-    ];
+  if (queryCodes) return [`Observation?patient=${patientId}&code=${queryCodes}`];
   return [`Observation?patient=${patientId}`];
 }
 export const codeableConceptText = (cc) =>
   cc?.text || cc?.coding?.find((c) => c.display)?.display || cc?.coding?.[0]?.code || "";
+
+// LOINC codes of a CodeableConcept. A coding without a system is accepted;
+// codings from other systems (e.g. Epic local codes) are not, so they can't collide.
+export const conceptLoincCodes = (concept) =>
+  (Array.isArray(concept?.coding) ? concept.coding : [])
+    .filter((c) => c?.code && (!c.system || c.system === LOINC_SYSTEM))
+    .map((c) => c.code);
+
+/**
+ * Codes on a processed row or component, or on a raw resource. Reads `loincCodes`
+ * (added by Observation.toObj / getComponentValues), then `codes`, then `code`.
+ * Each may be a string, an array of strings, codings ({ code }) or
+ * CodeableConcepts ({ coding: [...] }).
+ */
+export function getItemCodes(item) {
+  const raw = item?.loincCodes ?? item?.codes ?? item?.code;
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  return list
+    .flatMap((entry) => {
+      if (typeof entry === "string") return [entry];
+      if (Array.isArray(entry?.coding)) return entry.coding.map((c) => c?.code);
+      return [entry?.code];
+    })
+    .filter(Boolean);
+}

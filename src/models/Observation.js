@@ -2,6 +2,7 @@ import { coalesce, getCorrectedISODate, isEmptyArray, toMaybeDate } from "@util"
 import { ObservationResultsBuilder } from "./resultBuilders/FhirResultBuilder";
 import {
   conceptCode,
+  conceptLoincCodes,
   conceptText,
   formatValueQuantity,
   getComponentValues,
@@ -10,6 +11,7 @@ import {
   getValueDisplayWithRef,
   getValueText,
 } from "@/util/fhirUtil";
+import { getCategoryKeys } from "@/util/resources/observationGroups";
 
 class Observation {
   constructor(dataObj) {
@@ -26,6 +28,9 @@ class Observation {
   }
   get displayText() {
     return this.data.displayText;
+  }
+  get loincCodes() {
+    return this.data.loincCodes ?? [];
   }
   get dateText() {
     return getCorrectedISODate(this.data.dateText);
@@ -67,8 +72,12 @@ class Observation {
     return {
       id: O.id ?? null,
       category: conceptText(categoryFirst),
+      categoryKeys: getCategoryKeys(O.category), // all categories, for groupObservations
       status: O.status ?? null,
       displayText: conceptText(O.code),
+      // LOINC codes from O.code.coding, kept so vitals (and anything else) can be
+      // identified by code instead of by display text, which varies between sources.
+      loincCodes: conceptLoincCodes(O.code),
       componentValues: componentValues,
       value: valueBlock,
       valueText,

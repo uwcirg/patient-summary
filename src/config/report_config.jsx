@@ -1,5 +1,5 @@
 import { Box, Stack } from "@mui/material";
-import { getNoDataDisplay } from "@models/resultBuilders/helpers";
+import { getNoDataDisplay } from "@helpers";
 import { getLocaleDateStringFromDate, isEmptyArray } from "@util";
 import ResponsesViewer from "@components/ResponsesViewer";
 import Meaning from "@components/Meaning";

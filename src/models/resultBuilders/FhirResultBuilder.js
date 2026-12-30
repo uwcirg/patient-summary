@@ -2,6 +2,10 @@ import { coalesce, isEmptyArray, toMaybeDate, toMillis } from "@util";
 import Condition from "@models/Condition";
 import Medication from "@models/Medication";
 import Observation from "@models/Observation";
+import AllergyIntolerance from "@models/AllergyIntolerance";
+import Procedure from "@models/Procedure";
+import Immunization from "@models/Immunization";
+import DocumentReference from "@models/DocumentReference";
 import QuestionnaireScoringBuilder from "./QuestionnaireScoringBuilder";
 import { getResourcesByResourceType } from "@/util/fhirUtil";
 
@@ -28,7 +32,7 @@ export class FhirResultBuilder {
     return rows
       .map((row) => ({
         ...row,
-        _sortDate:
+        _sortDate: 
           toMaybeDate(coalesce(row.authoredDate, row.lastUpdated)) ??
           coalesce(row.authoredDate, row.lastUpdated, row.date) ??
           0,
@@ -45,13 +49,21 @@ export class FhirResultBuilder {
     const bundle = patientBundle ? patientBundle : this.patientBundle;
     const type = String(resourceType).toLowerCase()
     switch (type) {
+      case "allergyintolerance":
+        return new AllergyResultsBuilder(bundle).build(getResourcesByResourceType(bundle, type));
       case "medicationrequest":
       case "medicationstatement":
-        return new MedicationResultsBuilder(bundle).build(getResourcesByResourceType(bundle, type));
+        return new MedicationResultsBuilder(bundle).build(getResourcesByResourceType(bundle, type), type);
       case "condition":
         return new ConditionResultsBuilder().build(getResourcesByResourceType(bundle, "condition"));
       case "observation":
         return new ObservationResultsBuilder().build(getResourcesByResourceType(bundle, "observation"));
+      case "documentreference":
+        return new DocumentReferenceResultsBuilder(bundle).build(getResourcesByResourceType(bundle, type));
+      case "immunization":
+        return new ImmunizationResultsBuilder(bundle).build(getResourcesByResourceType(bundle, type));
+      case "procedure":
+        return new ProcedureResultsBuilder(bundle).build(getResourcesByResourceType(bundle, type), getResourcesByResourceType(bundle, "condition"));
       case "questionnaireresponse":
         return new QuestionnaireScoringBuilder(params?.config, bundle).summariesByQuestionnaireFromBundle(
           null,
@@ -71,7 +83,8 @@ export class ConditionResultsBuilder extends FhirResultBuilder {
     if (isEmptyArray(data)) return [];
     const rows = data.map((O) => Condition.toObj(O)); // convert
     const goodRows = Condition.getGoodData(rows);
-    return this.sortRowsByDateDesc([...goodRows]);
+    // Active first, then newest first within each status.
+    return [...goodRows].sort(Condition.compareByStatusThenDate);
   }
   build(patientBundle) {
     const conditions = getResourcesByResourceType(patientBundle ?? this.patientBundle, "condition");
@@ -87,7 +100,8 @@ export class MedicationResultsBuilder extends FhirResultBuilder {
     if (isEmptyArray(data)) return [];
     const rows = data.map((O) => Medication.toObj(O)); // convert
     const goodRows = Medication.getGoodData(rows);
-    return this.sortRowsByDateDesc([...goodRows]);
+    // Active first, then newest first within each status.
+    return [...goodRows].sort(Medication.compareByStatusThenDate);
   }
   build(patientBundle, type = "medicationrequest") {
     const medications = getResourcesByResourceType(patientBundle ?? this.patientBundle, type);
@@ -109,6 +123,48 @@ export class ObservationResultsBuilder extends FhirResultBuilder {
   build(patientBundle) {
     const bundle = patientBundle ?? this.patientBundle;
     return this.formatData(getResourcesByResourceType(bundle, "Observation") ?? []);
+  }
+}
+
+export class AllergyResultsBuilder extends FhirResultBuilder {
+  constructor(patientBundle) {
+    super(patientBundle);
+  }
+  build(patientBundle) {
+    const bundle = patientBundle ?? this.patientBundle;
+    return AllergyIntolerance.build(getResourcesByResourceType(bundle, "AllergyIntolerance") ?? []);
+  }
+}
+
+export class ProcedureResultsBuilder extends FhirResultBuilder {
+  constructor(patientBundle) {
+    super(patientBundle);
+  }
+  build(patientBundle, conditions) {
+    const bundle = patientBundle ?? this.patientBundle;
+    return Procedure.build(bundle, conditions);
+  }
+}
+
+export class ImmunizationResultsBuilder extends FhirResultBuilder {
+  constructor(patientBundle) {
+    super(patientBundle);
+  }
+  // One row per dose (Immunization.build); the section groups them by vaccine.
+  build(patientBundle) {
+    const bundle = patientBundle ?? this.patientBundle;
+    return Immunization.build(getResourcesByResourceType(bundle, "Immunization") ?? []);
+  }
+}
+
+export class DocumentReferenceResultsBuilder extends FhirResultBuilder {
+  constructor(patientBundle) {
+    super(patientBundle);
+  }
+  // One row per document (DocumentReference.build); content is loaded when a row is opened.
+  build(patientBundle) {
+    const bundle = patientBundle ?? this.patientBundle;
+    return DocumentReference.build(getResourcesByResourceType(bundle, "DocumentReference") ?? []);
   }
 }
 

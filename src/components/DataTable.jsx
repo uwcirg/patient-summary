@@ -11,6 +11,10 @@ import TablePagination from "@mui/material/TablePagination";
 // import TableSortLabel, { tableSortLabelClasses } from "@mui/material/TableSortLabel";
 import TableSortLabel from "@mui/material/TableSortLabel";
 import Paper from "@mui/material/Paper";
+import Collapse from "@mui/material/Collapse";
+import IconButton from "@mui/material/IconButton";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import { isEmptyArray } from "@/util";
 
 const isEmptyValue = (value) => value === null || value === undefined || value === "";
@@ -57,7 +61,22 @@ const getPrintValue = (column, row) => {
   return isEmptyValue(value) ? getEmptyText(column) : value;
 };
 
-export default function DataTable({ columns, data, maxWidth, containerSx, defaultOrder, defaultOrderBy }) {
+// Expandable rows (optional):
+//   renderDetail(row) – content shown under a row when its arrow is clicked; return
+//                       null for rows with nothing to show (no arrow for those).
+//   printDetail(row)  – plain text printed under the row in the print table.
+//   detailLabel(row)  – accessible name of the arrow button.
+export default function DataTable({
+  columns,
+  data,
+  maxWidth,
+  containerSx,
+  defaultOrder,
+  defaultOrderBy,
+  renderDetail,
+  printDetail,
+  detailLabel,
+}) {
   const theme = useTheme();
   const bgColor = theme?.palette?.lightest?.main ?? "#FFF";
   // const bgColor = "#76829a";
@@ -67,6 +86,17 @@ export default function DataTable({ columns, data, maxWidth, containerSx, defaul
   const [rowsPerPage, setRowsPerPage] = React.useState(10);
   const [orderBy, setOrderBy] = React.useState(defaultOrderBy || columns[0]?.field || "");
   const [order, setOrder] = React.useState(defaultOrder || "asc");
+  // Keys of expanded rows. Keyed by row id, so a row stays open when sorting or paging.
+  const [expanded, setExpanded] = React.useState(() => new Set());
+  const hasDetail = typeof renderDetail === "function";
+  const getRowKey = (row, index) => row?.id ?? `row_${index}`;
+  const toggleRow = (key) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   const rows = React.useMemo(() => (Array.isArray(data) ? data : []), [data]);
   const sortKey = getSortKey(columns, orderBy);
@@ -114,13 +144,23 @@ export default function DataTable({ columns, data, maxWidth, containerSx, defaul
             </tr>
           </thead>
           <tbody>
-            {printRows.map((result, rowIndex) => (
-              <tr key={`print_row_${result.id}_${rowIndex}`}>
-                {displayColumns.map((column, index) => (
-                  <td key={`print_cell_${index}`}>{getPrintValue(column, result)}</td>
-                ))}
-              </tr>
-            ))}
+            {printRows.map((result, rowIndex) => {
+              const detailText = typeof printDetail === "function" ? printDetail(result) : null;
+              return (
+                <React.Fragment key={`print_row_${result.id}_${rowIndex}`}>
+                  <tr>
+                    {displayColumns.map((column, index) => (
+                      <td key={`print_cell_${index}`}>{getPrintValue(column, result)}</td>
+                    ))}
+                  </tr>
+                  {detailText && (
+                    <tr className="print-detail">
+                      <td colSpan={displayColumns.length - 1}>{detailText}</td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -146,8 +186,9 @@ export default function DataTable({ columns, data, maxWidth, containerSx, defaul
         }}
       >
         <Table size="small">
-          <TableHead sx={{ backgroundColor: bgColor }}>
+          <TableHead className="summary-header" sx={{ backgroundColor: bgColor }}>
             <TableRow>
+              {hasDetail && <TableCell padding="checkbox" aria-label="Show details" />}
               {visibleColumns.map((column, index) => (
                 <TableCell
                   key={`header_${index}`}
@@ -175,19 +216,66 @@ export default function DataTable({ columns, data, maxWidth, containerSx, defaul
             </TableRow>
           </TableHead>
           <TableBody>
-            {paginatedData.map((row, rowIndex) => (
-              <TableRow key={`row_${row.id}_${rowIndex}`}>
-                {visibleColumns.map((column, colIndex) => (
-                  <TableCell
-                    key={`cell_${row.id}_${rowIndex}_${colIndex}`}
-                    className={column.cellClass ?? ""}
-                    sx={column.cellStyle ?? {}}
+            {paginatedData.map((row, rowIndex) => {
+              const key = getRowKey(row, currentPage * rowsPerPage + rowIndex);
+              const detail = hasDetail ? renderDetail(row) : null;
+              const isOpen = detail != null && expanded.has(key);
+              const detailId = `detail_${String(key).replace(/[^\w-]/g, "_")}`;
+              return (
+                <React.Fragment key={`row_${key}_${rowIndex}`}>
+                  <TableRow
+                    // drop the divider between a row and its open detail panel
+                    sx={
+                      hasDetail
+                        ? {
+                            "& > td": { borderBottom: isOpen ? "unset" : undefined },
+                            backgroundColor: isOpen ? "#f9f6f5" : "#FFF",
+                          }
+                        : undefined
+                    }
                   >
-                    {renderCellContent(column, row)}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
+                    {hasDetail && (
+                      <TableCell padding="checkbox">
+                        {detail != null && (
+                          <IconButton
+                            size="small"
+                            aria-expanded={isOpen}
+                            aria-controls={detailId}
+                            aria-label={detailLabel ? detailLabel(row) : "Show details"}
+                            title={detailLabel ? detailLabel(row) : "Show details"}
+                            onClick={() => toggleRow(key)}
+                          >
+                            {isOpen ? <KeyboardArrowUpIcon color="primary" /> : <KeyboardArrowDownIcon />}
+                          </IconButton>
+                        )}
+                      </TableCell>
+                    )}
+                    {visibleColumns.map((column, colIndex) => (
+                      <TableCell
+                        key={`cell_${key}_${rowIndex}_${colIndex}`}
+                        className={column.cellClass ?? ""}
+                        sx={column.cellStyle ?? {}}
+                      >
+                        {renderCellContent(column, row)}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                  {detail != null && (
+                    <TableRow>
+                      <TableCell
+                        id={detailId}
+                        colSpan={visibleColumns.length + 1}
+                        sx={{ py: 0, ...(isOpen ? {} : { borderBottom: "none" }) }}
+                      >
+                        <Collapse in={isOpen} timeout="auto" unmountOnExit>
+                          {detail}
+                        </Collapse>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </React.Fragment>
+              );
+            })}
           </TableBody>
         </Table>
         <TablePagination
@@ -205,6 +293,7 @@ export default function DataTable({ columns, data, maxWidth, containerSx, defaul
               flexWrap: "wrap",
               gap: theme.spacing(1),
             },
+            overflow: "hidden"
           }}
         />
       </TableContainer>
@@ -234,4 +323,7 @@ DataTable.propTypes = {
   containerSx: PropTypes.object,
   defaultOrderBy: PropTypes.string,
   defaultOrder: PropTypes.oneOf(["asc", "desc"]),
+  renderDetail: PropTypes.func,
+  printDetail: PropTypes.func,
+  detailLabel: PropTypes.func,
 };

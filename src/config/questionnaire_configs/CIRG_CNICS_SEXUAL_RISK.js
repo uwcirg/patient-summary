@@ -8,7 +8,7 @@ import {
 } from "@config/questionnaire_config_helpers";
 import { isEmptyArray } from "@util";
 import { linkIdEquals } from "@util/fhirUtil";
-import {normalizeBooleanAnswerResponse } from "@models/resultBuilders/helpers"
+import {normalizeBooleanAnswerResponse } from "@helpers"
 export default {
   ...MEANING_ONLY,
   instrumentName: "Unprotected Sex",
